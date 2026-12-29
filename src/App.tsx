@@ -19,6 +19,8 @@ import { Analytics } from "./screens/Analytics";
 import { Landing } from "./screens/Landing";
 import { Privacy } from "./screens/Privacy";
 import { Admin } from "./screens/Admin";
+import { AIModels } from "./screens/AIModels";
+import { LeadAutomation } from "./screens/LeadAutomation";
 import { AnimatePresence, motion } from "motion/react";
 import { Skeleton } from "./components/ui/AtomsMisc";
 import { Routes, Route, useLocation, Navigate } from "react-router-dom";
@@ -32,7 +34,7 @@ import { OnboardingModal } from "./components/OnboardingModal";
 // inheriting whatever the "isLanding" fallback happens to do.
 const PROTECTED_PATHS = [
   "/dashboard", "/report", "/inbox", "/escalations", "/knowledge-base",
-  "/onboarding", "/channels", "/analytics", "/billing", "/payment-success",
+  "/onboarding", "/channels", "/ai-models", "/lead-automation", "/analytics", "/billing", "/payment-success",
   "/admin",
 ];
 
@@ -40,7 +42,8 @@ export default function App() {
   const [isLoading, setIsLoading] = React.useState(true);
   const location = useLocation();
   const fetchTickets = useAppStore(state => state.fetchTickets);
-  const { token, setToken, setUser, hydrateDocuments, setBrandVoice, setBusinessIdentity } = useAppStore();
+  const { token, setToken, setUser, hydrateDocuments, setBrandVoice, setBusinessIdentity, hydrateAiProviderConfig } = useAppStore();
+  const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
 
   React.useEffect(() => {
     // Load user profile first, then fetch tickets once we know gmail is connected
@@ -70,6 +73,9 @@ export default function App() {
             if (userData.knowledgeBase.brandVoice) setBrandVoice(userData.knowledgeBase.brandVoice);
             if (userData.knowledgeBase.businessIdentity) setBusinessIdentity(userData.knowledgeBase.businessIdentity);
           }
+          if (userData.aiConfig) {
+            hydrateAiProviderConfig(userData.aiConfig);
+          }
           // Only fetch tickets if this account has Gmail connected
           // Fetch tickets regardless of which channels are connected —
           // fetchTickets() itself handles each channel independently and
@@ -87,6 +93,18 @@ export default function App() {
       setIsLoading(false);
     }
   }, [token]);
+
+  React.useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
+
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const isLanding =
     location.pathname === "/" ||
@@ -133,11 +151,26 @@ export default function App() {
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.5 }}
-        className="flex h-screen w-full bg-bg overflow-hidden select-none"
+        className="flex h-[100dvh] w-full bg-bg overflow-hidden select-none"
       >
-        <Sidebar />
-        
+        <Sidebar mobileOpen={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
+
         <div className="flex-1 flex flex-col min-w-0 h-full">
+          {/* Mobile top bar (<1024px) */}
+          <div className="lg:hidden flex items-center justify-between px-4 h-14 bg-surface border-b border-border-faint flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[10px] border border-border-mid text-text-primary"
+            >
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M3 6H17M3 10H17M3 14H17" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+            </button>
+            <span className="font-bold text-[16px] text-text-primary">CareAgent</span>
+            <div className="w-[44px]" />
+          </div>
           <Topbar />
           <main className="flex-1 overflow-y-auto overflow-x-hidden relative">
             <AnimatePresence mode="wait">
@@ -159,6 +192,8 @@ export default function App() {
                       <Route path="/knowledge-base" element={<KnowledgeBase />} />
                       <Route path="/onboarding" element={<Onboarding />} />
                       <Route path="/channels" element={<Channels />} />
+                      <Route path="/ai-models" element={<AIModels />} />
+                      <Route path="/lead-automation" element={<LeadAutomation />} />
                       <Route path="/analytics" element={<Analytics />} />
                       <Route path="/payment-success" element={<PaymentSuccess />} />
                       <Route path="/billing" element={<Billing />} />

@@ -10,9 +10,10 @@ import { MetricCard } from "../components/MetricCard";
 import { Card } from "../components/Card";
 import { useToast } from "../components/ToastProvider";
 import { useAppStore } from "../store";
+import { CatalogPlan, fetchPlanCatalog } from "../plans";
 
 // ── Types ────────────────────────────────────────────────────────────
-type Plan = "startup" | "starter" | "growth" | "managed";
+type Plan = string;
 
 interface ClientRow {
   id: string;
@@ -47,19 +48,28 @@ interface AdminAction {
   id: string;
   adminEmail: string;
   targetEmail: string;
-  action: "plan" | "limit" | "suspend" | "reactivate";
+  action: "plan" | "limit" | "suspend" | "reactivate" | "setup_fee";
   details: any;
   createdAt: string;
 }
 
-// Must match PLAN_REPLY_LIMITS in server.js
-const PLANS: { id: Plan; label: string; limit: number | null; note: string }[] = [
-  { id: "startup", label: "No plan", limit: null, note: "Legacy accounts. No monthly cap." },
-  { id: "starter", label: "Starter", limit: 1500, note: "$49 / month · 1,500 AI replies" },
-  { id: "growth", label: "Growth", limit: 6000, note: "$149 / month · 6,000 AI replies" },
-  { id: "managed", label: "Managed", limit: null, note: "$45 / month + $0.03 per reply · no cap" },
-];
-const planLabel = (p: string) => PLANS.find(x => x.id === p)?.label ?? p;
+type PlanOption = CatalogPlan & { id: string; label: string; limit: number | null; note: string };
+
+const toPlanOptions = (catalog: { plans: CatalogPlan[]; legacyPlans: CatalogPlan[] }): PlanOption[] =>
+  [...catalog.plans, ...catalog.legacyPlans].map(plan => ({
+    ...plan,
+    id: plan.key,
+    label: plan.legacy ? `${plan.name} (Legacy)` : `${plan.deployment} · ${plan.name}`,
+    limit: plan.entitlements.repliesPerMonth == null
+      ? null
+      : Number(plan.entitlements.repliesPerMonth),
+    note: plan.legacy
+      ? "Legacy plan. Existing limit and pricing are preserved."
+      : plan.status,
+  }));
+
+const planLabel = (p: string, options: PlanOption[]) =>
+  options.find(x => x.id === p)?.label ?? p;
 
 const apiUrl = () => (import.meta.env.VITE_API_URL || "https://careagent-ai-be-production.up.railway.app").replace(/\/+$/, "");
 
@@ -92,6 +102,7 @@ export const Admin = () => {
   const [search, setSearch] = React.useState("");
   const [filter, setFilter] = React.useState<"all" | "active" | "suspended" | "limit">("all");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [planOptions, setPlanOptions] = React.useState<PlanOption[]>([]);
 
   const authed = React.useCallback(
     (path: string, init: RequestInit = {}) =>
@@ -105,15 +116,17 @@ export const Admin = () => {
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [o, u, a] = await Promise.all([
+      const [o, u, a, catalog] = await Promise.all([
         authed("/api/admin/overview"),
         authed("/api/admin/users"),
         authed("/api/admin/actions?limit=20"),
+        fetchPlanCatalog(),
       ]);
       if (!o.ok || !u.ok) throw new Error("Could not load admin data");
       setOverview(await o.json());
       setClients((await u.json()).users || []);
       if (a.ok) setActions((await a.json()).actions || []);
+      setPlanOptions(toPlanOptions(catalog));
     } catch (err: any) {
       toast(err?.message || "Could not load admin data", "error");
     } finally {
@@ -184,7 +197,7 @@ export const Admin = () => {
       {overview && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-bold text-text-muted uppercase tracking-widest mr-1">Plans</span>
-          {PLANS.map(p => (
+          {planOptions.map(p => (
             <span key={p.id} className="text-[12px] font-semibold text-text-primary bg-surface border border-border-faint rounded-full px-3 py-1">
               {p.label} <span className="text-text-muted ml-1">{fmt(overview.byPlan[p.id] || 0)}</span>
             </span>
@@ -262,7 +275,7 @@ export const Admin = () => {
                     </div>
                     <div className="text-[11px] text-text-muted mt-0.5">Joined {fmtDate(c.createdAt)}</div>
                   </td>
-                  <td className="px-4 py-3"><PlanBadge plan={c.plan} /></td>
+                  <td className="px-4 py-3"><PlanBadge plan={c.plan} planOptions={planOptions} /></td>
                   <td className="px-4 py-3"><ChannelIcons channels={c.channels} /></td>
                   <td className="px-4 py-3"><UsageBar used={c.aiRepliesThisMonth} limit={c.replyLimit} /></td>
                   <td className="px-4 py-3 text-[13px] text-text-primary font-semibold">{fmt(c.conversations30d)}</td>
@@ -289,7 +302,7 @@ export const Admin = () => {
           <ul className="divide-y divide-border-faint">
             {actions.map(a => (
               <li key={a.id} className="py-2.5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1 sm:gap-4">
-                <span className="text-[13px] text-text-primary">{describeAction(a)}</span>
+                <span className="text-[13px] text-text-primary">{describeAction(a, planOptions)}</span>
                 <span className="text-[11px] text-text-muted whitespace-nowrap">{timeAgo(a.createdAt)} · {a.adminEmail}</span>
               </li>
             ))}
@@ -305,6 +318,7 @@ export const Admin = () => {
             onClose={() => setSelectedId(null)}
             onSaved={onSaved}
             authed={authed}
+            planOptions={planOptions}
           />
         )}
       </AnimatePresence>
@@ -313,23 +327,24 @@ export const Admin = () => {
 };
 
 // ── Small pieces ─────────────────────────────────────────────────────
-const describeAction = (a: AdminAction) => {
+const describeAction = (a: AdminAction, planOptions: PlanOption[]) => {
   const who = <strong className="font-semibold">{a.targetEmail}</strong>;
   const lim = (v: number | null) => (v == null ? "plan default" : fmt(v));
   switch (a.action) {
-    case "plan": return <>Changed {who} from {planLabel(a.details?.from)} to {planLabel(a.details?.to)}</>;
+    case "plan": return <>Changed {who} from {planLabel(a.details?.from, planOptions)} to {planLabel(a.details?.to, planOptions)}</>;
     case "limit": return <>Set {who} reply limit to {lim(a.details?.to)} (was {lim(a.details?.from)})</>;
     case "suspend": return <>Suspended {who}{a.details?.reason ? ` — ${a.details.reason}` : ""}</>;
     case "reactivate": return <>Reactivated {who}</>;
+    case "setup_fee": return <>Recorded setup fee request for {who} · {a.details?.planKey} · {a.details?.currency} {a.details?.amount ?? "invoiced separately"}</>;
     default: return <>{a.action} {who}</>;
   }
 };
 
-const PlanBadge = ({ plan }: { plan: string }) => (
+const PlanBadge = ({ plan, planOptions }: { plan: string; planOptions: PlanOption[] }) => (
   <span className={`text-[11px] font-bold px-2 py-1 rounded-md whitespace-nowrap ${
     plan === "startup" ? "bg-surface-high text-text-muted" : "bg-brand/10 text-brand"
   }`}>
-    {planLabel(plan)}
+    {planLabel(plan, planOptions)}
   </span>
 );
 
@@ -403,12 +418,14 @@ const UsageBar = ({ used, limit }: { used: number; limit: number | null }) => {
 
 // ── Manage panel ─────────────────────────────────────────────────────
 const ManageClientPanel = ({
-  client, onClose, onSaved, authed,
+  client, onClose, onSaved, authed, planOptions,
 }: {
+  key?: string;
   client: ClientRow;
   onClose: () => void;
   onSaved: (c: ClientRow) => void;
   authed: (path: string, init?: RequestInit) => Promise<Response>;
+  planOptions: PlanOption[];
 }) => {
   const { toast } = useToast();
   const [plan, setPlan] = React.useState<Plan>(client.plan);
@@ -424,7 +441,7 @@ const ManageClientPanel = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const planDefault = PLANS.find(p => p.id === plan)?.limit ?? null;
+  const planDefault = planOptions.find(p => p.id === plan)?.limit ?? null;
   const parsedLimit = limitValue.trim() === "" ? NaN : Number(limitValue);
   const limitInvalid = customLimit && (!Number.isInteger(parsedLimit) || parsedLimit < 0);
   const newOverride = customLimit ? parsedLimit : null;
@@ -507,7 +524,7 @@ const ManageClientPanel = ({
           <section className="space-y-3">
             <div className="text-[11px] font-bold text-text-muted uppercase tracking-widest">Plan</div>
             <div className="grid grid-cols-2 gap-2">
-              {PLANS.map(p => (
+              {planOptions.map(p => (
                 <button
                   key={p.id}
                   onClick={() => setPlan(p.id)}

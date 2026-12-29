@@ -71,11 +71,16 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
     tickets, setTickets, isFetchingTickets,
     aiDrafts, setAiDrafts,
     token, takeOverTicket,
+    leadFilter, setLeadFilter,
+    isAnalyzingLeads, analyzeExistingLeads,
+    updateLeadClassification,
   } = useAppStore();
 
   const [selectedId,   setSelectedId]   = React.useState<string | null>(ticketIdParam || (tickets.length > 0 ? tickets[0].id : null));
   const [activeFilter, setActiveFilter] = React.useState(defaultFilter);
   const [activeChannel, setActiveChannel] = React.useState("All");
+  const [searchQuery,  setSearchQuery]  = React.useState("");
+  const [mobileShowThread, setMobileShowThread] = React.useState(false);
   const [isDrafting,   setIsDrafting]   = React.useState(false);
   const [isEditing,    setIsEditing]    = React.useState(false);
   const [chatMessages, setChatMessages] = React.useState<any[]>([]);
@@ -142,15 +147,19 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
           ticketId:           ticket.id,
           ticketContent:      ticket.content,
           ticketSubject:      ticket.subject,
+          channel:            (ticket as any).channel,
         }),
       });
 
-      if (!response.ok) throw new Error("Backend error");
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to generate draft.");
+      }
       const draftObj = await response.json();
       setAiDrafts(prev => ({ ...prev, [ticketId]: draftObj }));
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      toast("Failed to generate draft. Check API key.", "error");
+      toast(error?.message || "Failed to generate draft. Check AI provider configuration.", "error");
     } finally {
       setIsDrafting(false);
       setIsEditing(false);
@@ -359,6 +368,26 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
     if (selectedId) generateDraft(selectedId, "Make it shorter and more polite.");
   };
 
+  const leadCounts = React.useMemo(() => {
+    const base = tickets.filter(ticket => {
+      const statusOk =
+        activeFilter === "All"       ? true :
+        activeFilter === "New"       ? ticket.status === "new" :
+        activeFilter === "Escalated" ? ticket.status === "escalated" :
+        true;
+      const channelOk = activeChannel === "All" ? true : (ticket as any).channel === activeChannel;
+      return statusOk && channelOk;
+    });
+    return {
+      all_conversations: base.length,
+      all_leads: base.filter(t => Boolean((t as any).lead)).length,
+      QUALIFIED: base.filter(t => (t as any).lead?.qualificationStatus === "QUALIFIED").length,
+      ELIMINATED: base.filter(t => (t as any).lead?.qualificationStatus === "ELIMINATED").length,
+      NOT_REPLYING: base.filter(t => (t as any).lead?.engagementStatus === "NOT_REPLYING").length,
+      LOST: base.filter(t => (t as any).lead?.engagementStatus === "LOST").length,
+    };
+  }, [tickets, activeFilter, activeChannel]);
+
   const filteredTickets = tickets.filter(ticket => {
     const statusOk =
       activeFilter === "All"       ? true :
@@ -366,7 +395,21 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
       activeFilter === "Escalated" ? ticket.status === "escalated" :
       true;
     const channelOk = activeChannel === "All" ? true : (ticket as any).channel === activeChannel;
-    return statusOk && channelOk;
+    const lead = (ticket as any).lead;
+    const leadOk =
+      leadFilter === "all_conversations" ? true :
+      leadFilter === "all_leads"         ? Boolean(lead) :
+      leadFilter === "QUALIFIED"         ? lead?.qualificationStatus === "QUALIFIED" :
+      leadFilter === "ELIMINATED"        ? lead?.qualificationStatus === "ELIMINATED" :
+      leadFilter === "NOT_REPLYING"      ? lead?.engagementStatus === "NOT_REPLYING" :
+      leadFilter === "LOST"              ? lead?.engagementStatus === "LOST" :
+      true;
+    const q = searchQuery.trim().toLowerCase();
+    const searchOk = !q ||
+      (ticket.customerName || "").toLowerCase().includes(q) ||
+      (ticket.subject || "").toLowerCase().includes(q) ||
+      (ticket.content || "").toLowerCase().includes(q);
+    return statusOk && channelOk && leadOk && searchOk;
   });
 
   React.useEffect(() => {
@@ -409,6 +452,25 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
         <div className="flex items-center justify-between mb-4">
           <SectionHeader title="Active Inbox" className="mb-0" />
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={isAnalyzingLeads}
+              onClick={async () => {
+                const res = await analyzeExistingLeads();
+                if (res.ok && res.data) {
+                  toast(
+                    `Analyzed ${res.data.analyzed}: ${res.data.qualified} qualified, ${res.data.eliminated} eliminated, ${res.data.notReplying} not replying.`,
+                    "success"
+                  );
+                } else {
+                  toast(res.error || "Failed to analyze existing leads.", "error");
+                }
+              }}
+            >
+              <Sparkles size={14} className={isAnalyzingLeads ? "animate-spin" : ""} />
+              {isAnalyzingLeads ? "Analyzing..." : "Analyze Existing Leads"}
+            </Button>
             <IconButton><Filter size={16} /></IconButton>
             <Button size="sm" variant="primary" icon={<Plus size={14} />}>New Ticket</Button>
           </div>
@@ -462,18 +524,33 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
           })}
         </div>
 
-        {/* ── Status Filters ──────────────────────────────────────────────── */}
-        <div className="flex items-center gap-1 pb-3">
-          {["All", "New", "Escalated"].map(f => (
+        {/* ── Lead Filtration Tabs ───────────────────────────────────────── */}
+        <div className="flex items-center gap-1.5 pb-3 border-b border-border-faint overflow-x-auto snap-x no-scrollbar">
+          {[
+            { id: "all_conversations", label: "All Conversations", count: leadCounts.all_conversations },
+            { id: "all_leads", label: "All Leads", count: leadCounts.all_leads },
+            { id: "QUALIFIED", label: "Qualified Leads", count: leadCounts.QUALIFIED },
+            { id: "ELIMINATED", label: "Eliminated Leads", count: leadCounts.ELIMINATED },
+            { id: "NOT_REPLYING", label: "Leads Not Replying", count: leadCounts.NOT_REPLYING },
+            { id: "LOST", label: "Lost Leads", count: leadCounts.LOST },
+          ].map(tab => (
             <button
-              key={f}
-              onClick={() => setActiveFilter(f)}
+              key={tab.id}
+              onClick={() => setLeadFilter(tab.id as any)}
               className={cn(
-                "px-3 py-1.5 rounded-full text-[12px] font-medium transition-all",
-                activeFilter === f ? "bg-surface-high text-text-primary" : "text-text-muted hover:text-text-second"
+                "px-3 py-1 rounded-full text-[12px] font-semibold transition-all flex items-center gap-1.5",
+                leadFilter === tab.id
+                  ? "bg-brand text-white shadow-sm"
+                  : "bg-surface border border-border-faint text-text-muted hover:text-text-primary"
               )}
             >
-              {f}
+              <span>{tab.label}</span>
+              <span className={cn(
+                "text-[10px] font-mono px-1.5 py-0.2 rounded-full",
+                leadFilter === tab.id ? "bg-white/20 text-white" : "bg-bg text-text-secondary"
+              )}>
+                {tab.count}
+              </span>
             </button>
           ))}
         </div>
@@ -482,12 +559,17 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
       {/* ── Main 2-Panel Split ───────────────────────────────────────────────── */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Panel: Ticket List */}
-        <div className="w-[320px] flex flex-col border-r border-border-faint h-full bg-bg-elevated/20">
+        <div className={cn(
+          "w-full lg:w-[320px] flex-col border-r border-border-faint h-full bg-bg-elevated/20",
+          mobileShowThread ? "hidden lg:flex" : "flex"
+        )}>
           <div className="p-4 border-b border-border-faint">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={14} />
               <input
                 type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search"
                 className="w-full bg-bg border border-border-mid rounded-lg h-9 pl-9 pr-3 text-[12px] placeholder:text-text-muted outline-none focus:border-brand/40"
               />
@@ -507,7 +589,10 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
                   channel={(ticket as any).channel}
                   status={ticket.status === "escalated" ? "escalated" : "new"}
                   selected={ticket.id === selectedId}
-                  onClick={() => setSelectedId(ticket.id)}
+                  onClick={() => {
+                    setSelectedId(ticket.id);
+                    setMobileShowThread(true);
+                  }}
                   avatarVariant={ticket.avatarVariant as any}
                 />
               ))
@@ -540,10 +625,80 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
                   <Badge variant="default" size="sm" className="bg-surface border-border-mid px-3">
                     {selectedTicket.status}
                   </Badge>
+                  {(selectedTicket as any).lead && (
+                    <Badge
+                      variant={
+                        (selectedTicket as any).lead.qualificationStatus === "QUALIFIED"
+                          ? "success"
+                          : (selectedTicket as any).lead.qualificationStatus === "ELIMINATED"
+                          ? "danger"
+                          : "brand"
+                      }
+                      size="sm"
+                    >
+                      {(selectedTicket as any).lead.qualificationStatus === "QUALIFIED"
+                        ? "Qualified Lead"
+                        : (selectedTicket as any).lead.qualificationStatus === "ELIMINATED"
+                        ? "Eliminated Lead"
+                        : "New Lead"}
+                    </Badge>
+                  )}
+                  {(selectedTicket as any).lead?.engagementStatus === "NOT_REPLYING" && (
+                    <Badge variant="warn" size="sm">Not Replying</Badge>
+                  )}
+                  {(selectedTicket as any).lead?.engagementStatus === "LOST" && (
+                    <Badge variant="default" size="sm">Lost Lead</Badge>
+                  )}
                   <div className="h-4 w-px bg-border-faint mx-2" />
                   <IconButton><MoreVertical size={16} /></IconButton>
                 </div>
               </div>
+
+              {/* Compact Lead Lifecycle & Follow-up Bar */}
+              {(selectedTicket as any).lead && (
+                <div className="px-6 py-2.5 bg-bg border-b border-border-faint flex flex-wrap items-center justify-between gap-3 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-3 text-text-secondary">
+                    <span>
+                      <strong>Interest:</strong> {(selectedTicket as any).lead.interestLevel || "—"}
+                    </span>
+                    <span>
+                      <strong>Follow-up:</strong> {(selectedTicket as any).lead.attemptsCompleted ?? 0} of 3
+                    </span>
+                    {(selectedTicket as any).lead.nextFollowUpAt && (
+                      <span>
+                        <strong>Next:</strong> {new Date((selectedTicket as any).lead.nextFollowUpAt).toLocaleString()}
+                      </span>
+                    )}
+                    {(selectedTicket as any).lead.qualificationReason && (
+                      <span className="truncate max-w-[280px]" title={(selectedTicket as any).lead.qualificationReason}>
+                        <strong>Reason:</strong> {(selectedTicket as any).lead.qualificationReason}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={async () => {
+                        const res = await updateLeadClassification((selectedTicket as any).lead.id, { qualificationStatus: "QUALIFIED" });
+                        toast(res.ok ? "Marked as Qualified Lead." : (res.error || "Failed"), res.ok ? "success" : "error");
+                      }}
+                    >
+                      Mark Qualified
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={async () => {
+                        const res = await updateLeadClassification((selectedTicket as any).lead.id, { qualificationStatus: "ELIMINATED", reason: "Manually eliminated by operator" });
+                        toast(res.ok ? "Marked as Eliminated Lead." : (res.error || "Failed"), res.ok ? "success" : "error");
+                      }}
+                    >
+                      Eliminate
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               {/* Conversation Thread */}
               <div className="flex-1 overflow-y-auto p-8 space-y-8">

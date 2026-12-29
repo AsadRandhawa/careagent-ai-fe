@@ -16,6 +16,11 @@ export interface TicketRowProps {
   avatarVariant: any;
   className?: string;
   channel?: string;
+  lead?: {
+    id: string;
+    qualificationStatus: string;
+    engagementStatus: string;
+  } | null;
   onClick?: React.MouseEventHandler<HTMLDivElement>;
   key?: string | number;
 }
@@ -33,6 +38,7 @@ export const TicketRow = ({
   avatarVariant,
   className,
   channel,
+  lead,
 }: TicketRowProps) => {
   return (
     <div
@@ -69,6 +75,38 @@ export const TicketRow = ({
               {status}
             </Badge>
           </div>
+        </div>
+
+        {/* Lead Qualification & Engagement Tags */}
+        <div className="flex flex-wrap items-center gap-1 mt-1.5">
+          {!lead ? (
+            <Badge variant="default" size="xs">Unclassified</Badge>
+          ) : (
+            <>
+              <Badge
+                variant={
+                  lead.qualificationStatus === "QUALIFIED"
+                    ? "success"
+                    : lead.qualificationStatus === "ELIMINATED"
+                    ? "danger"
+                    : "brand"
+                }
+                size="xs"
+              >
+                {lead.qualificationStatus === "QUALIFIED"
+                  ? "Qualified Lead"
+                  : lead.qualificationStatus === "ELIMINATED"
+                  ? "Eliminated Lead"
+                  : "New Lead"}
+              </Badge>
+              {lead.engagementStatus === "NOT_REPLYING" && (
+                <Badge variant="warn" size="xs">Not Replying</Badge>
+              )}
+              {lead.engagementStatus === "LOST" && (
+                <Badge variant="default" size="xs">Lost Lead</Badge>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

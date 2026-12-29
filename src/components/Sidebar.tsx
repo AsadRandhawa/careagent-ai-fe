@@ -1,9 +1,10 @@
 import { cn } from "@/src/lib/utils";
 import {
   LayoutDashboard, Inbox, Sparkles, AlertTriangle, FileText,
-  Database, Rocket, Plug, ChartBar, LogOut, ChevronRight, CreditCard, ShieldCheck
+  Database, Rocket, Plug, ChartBar, LogOut, ChevronRight, CreditCard, ShieldCheck, Cpu
 } from "lucide-react";
 import { Badge } from "./ui/Badge";
+import { Logo } from "./Logo";
 import { useNavigate, useLocation } from "react-router-dom";
 import * as React from "react";
 import { useAppStore } from "../store";
@@ -22,6 +23,8 @@ const navItems = {
     { id: "onboarding", label: "Quick Setup", icon: Rocket, path: "/onboarding" },
     { id: "kb", label: "Knowledge Base", icon: Database, path: "/knowledge-base" },
     { id: "channels", label: "Channels", icon: Plug, path: "/channels" },
+    { id: "ai-models", label: "AI Models", icon: Cpu, path: "/ai-models" },
+    { id: "lead-automation", label: "Lead Automation", icon: Sparkles, path: "/lead-automation" },
     { id: "billing", label: "Billing", icon: CreditCard, path: "/billing" },
   ],
   Analytics: [
@@ -35,7 +38,7 @@ const navItems = {
   ],
 };
 
-export const Sidebar = () => {
+export const Sidebar = ({ mobileOpen = false, onClose }: { mobileOpen?: boolean; onClose?: () => void }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, setToken, tickets, aiDrafts, markSectionSeen } = useAppStore();
@@ -67,16 +70,31 @@ export const Sidebar = () => {
   const handleNavClick = (path: string, id: string) => {
     if (id === "inbox" || id === "escalations") markSectionSeen(id as any);
     navigate(path);
+    onClose?.();
   };
 
-  const handleLogout = () => { setToken(null); navigate("/"); };
+  const handleLogout = () => { setToken(null); navigate("/"); onClose?.(); };
 
   return (
-    <aside className="w-[240px] h-full bg-surface border-r border-border-faint flex flex-col z-20 select-none">
+    <>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 bg-navy/40 z-40 lg:hidden"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={cn(
+          "w-[240px] h-[100dvh] bg-surface border-r border-border-faint flex flex-col z-50 select-none transition-transform duration-200",
+          "fixed inset-y-0 left-0 lg:static lg:translate-x-0",
+          mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+        )}
+      >
       {/* Logo */}
-      <div className="px-6 py-6 border-b border-border-faint">
+      <div className="px-6 py-5 border-b border-border-faint">
         <button onClick={() => navigate("/")} className="flex items-center gap-3 group w-full text-left">
-          <img src="/Logo-CareAgent.png" alt="CareAgent" className="h-16 object-contain" />
+          <Logo variant="full" size="md" />
         </button>
       </div>
 
@@ -142,5 +160,6 @@ export const Sidebar = () => {
         </div>
       </div>
     </aside>
+    </>
   );
 };

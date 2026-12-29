@@ -5,6 +5,7 @@ import { Button } from "./ui/Button";
 import { useAppStore } from "../store";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "./ToastProvider";
+import { openPaddleCheckout } from "../paddle";
 import * as mammoth from "mammoth";
 import * as pdfjsLib from "pdfjs-dist";
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
@@ -45,18 +46,12 @@ export const OnboardingModal = () => {
     }
   }, [brandVoice, currentStep]);
 
-  const handleStripeCheckout = async () => {
+  const handlePaddleCheckout = async () => {
     try {
-      const apiUrl = (import.meta.env.VITE_API_URL || 'https://careagent-ai-be-production.up.railway.app').replace(/\/+$/, '');
-      const res = await fetch(`${apiUrl}/api/stripe/create-checkout`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (data.url) window.location.href = data.url;
+      if (!token) throw new Error("Please sign in again before checking out.");
+      await openPaddleCheckout(token, "cloud_growth", "monthly");
     } catch (err) {
-      console.error('Stripe error:', err);
-      toast("Failed to connect to payment. Try again.", "error");
+      toast(err instanceof Error ? err.message : "Failed to connect to payment. Try again.", "error");
     }
   };
 
@@ -216,13 +211,13 @@ export const OnboardingModal = () => {
                       <div className="mt-4 text-[11px] font-black text-brand">Get started with Starter →</div>
                     </button>
 
-                    <button onClick={handleStripeCheckout} className="p-6 rounded-2xl border-2 border-brand bg-brand/5 text-left transition-all relative shadow-glow hover:shadow-xl">
+                    <button onClick={handlePaddleCheckout} className="p-6 rounded-2xl border-2 border-brand bg-brand/5 text-left transition-all relative shadow-glow hover:shadow-xl">
                       <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-brand text-white text-[9px] font-black uppercase tracking-widest px-3 py-1 rounded-full">Most Popular</div>
                       <div className="w-10 h-10 rounded-xl bg-brand/15 flex items-center justify-center mb-3">
                         <Sparkles size={18} className="text-brand" />
                       </div>
                       <div className="text-[16px] font-black text-text-primary mb-1">Growth</div>
-                      <div className="text-2xl font-black text-brand mb-3">$149<span className="text-[12px] text-text-muted font-semibold">/mo</span></div>
+                      <div className="text-2xl font-black text-brand mb-3">$99<span className="text-[12px] text-text-muted font-semibold">/mo</span></div>
                       <div className="space-y-1.5">
                         {["6,000 AI replies a month", "All 4 channels", "Parallel AI agents", "Priority support on WhatsApp"].map(f => (
                           <div key={f} className="flex items-center gap-1.5 text-[11px] text-text-muted">
@@ -230,7 +225,7 @@ export const OnboardingModal = () => {
                           </div>
                         ))}
                       </div>
-                      <div className="mt-4 text-[11px] font-black text-brand">Subscribe with Stripe →</div>
+                      <div className="mt-4 text-[11px] font-black text-brand">Subscribe with Paddle →</div>
                     </button>
                   </div>
                 </div>

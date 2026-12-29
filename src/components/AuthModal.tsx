@@ -4,6 +4,8 @@ import { X, Mail, Lock, Eye, EyeOff, ArrowRight, Loader2 } from "lucide-react";
 import { useAppStore } from "../store";
 import { useToast } from "./ToastProvider";
 import { useNavigate } from "react-router-dom";
+import careagentLogo from "../assets/careagent.svg";
+import { openPaddleCheckout } from "../paddle";
 
 export interface AuthModalProps {
   isOpen: boolean;
@@ -105,24 +107,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       toast(mode === "login" ? "Welcome back!" : "Account created successfully!", "success");
       onClose();
 
-      // If user was trying to subscribe, redirect to Stripe checkout
+      // If user chose Growth before signing in, resume checkout after authentication.
       if (pendingPlan === "growth") {
         setPendingPlan(null);
         try {
-          const checkoutRes = await fetch(`${apiUrl}/api/stripe/create-checkout`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${data.token}`,
-            },
-          });
-          const checkoutData = await checkoutRes.json();
-          if (checkoutData.url) {
-            window.location.href = checkoutData.url;
-            return;
-          }
+          await openPaddleCheckout(data.token, "cloud_growth", "monthly");
+          return;
         } catch (err) {
-          console.error("Stripe redirect failed:", err);
+          toast(err instanceof Error ? err.message : "Paddle checkout is unavailable.", "error");
         }
       }
 
@@ -177,7 +169,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {/* Header branding */}
             <div className="flex flex-col items-center text-center mb-6 relative z-10">
               <img
-                src="/Logo-CareAgent-clean.png"
+                src={careagentLogo}
                 alt="CareAgent"
                 className="h-8 sm:h-9 w-auto object-contain mb-4 select-none"
               />

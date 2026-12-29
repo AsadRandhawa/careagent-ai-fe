@@ -7,15 +7,32 @@ import { StatRow } from "../components/StatRow";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { ProgressBar } from "../components/ui/ProgressBar";
+import { Modal } from "../components/ui/Modal";
+import { MiniBarChart } from "../components/MiniBarChart";
+import { TicketRow } from "../components/TicketRow";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
-import { TrendingUp, AlertCircle, Plus, Sparkles, Filter, Calendar, MessageCircle, Globe, Clock, Mail } from "lucide-react";
+import {
+  TrendingUp, AlertCircle, Plus, Sparkles, Filter, Calendar, MessageCircle,
+  Globe, Clock, Mail, RefreshCw, MessageSquare, Instagram,
+} from "lucide-react";
 import { useAppStore } from "../store";
 import { useNavigate } from "react-router-dom";
 
 const CATEGORY_COLORS = ["bg-brand", "bg-danger", "bg-purple", "bg-teal", "bg-warn"];
+
+const formatTimeWaiting = (dateStr?: string | Date) => {
+  if (!dateStr) return "—";
+  const ms = Date.now() - new Date(dateStr).getTime();
+  if (Number.isNaN(ms) || ms < 0) return "just now";
+  const mins = Math.floor(ms / (1000 * 60));
+  if (mins < 60) return `${mins}m waiting`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h waiting`;
+  return `${Math.floor(hrs / 24)}d waiting`;
+};
 
 // ── Channel config ────────────────────────────────────────────────────────────
 const CHANNEL_CFG = [
@@ -75,23 +92,65 @@ export const Analytics = () => {
     token,
     ticketStats,    isFetchingStats,    fetchTicketStats,
     aiInsights,     isFetchingInsights, fetchAIInsights,
-    syncTickets,
+    syncTickets, tickets, isFetchingTickets, fetchTickets,
   } = useAppStore();
 
   const [days, setDays] = React.useState(30);
+  const [activeMetricModal, setActiveMetricModal] = React.useState<"open" | "resolution" | "escalation" | null>(null);
+  const [metricDetails, setMetricDetails] = React.useState<any>(null);
+  const [isLoadingDetails, setIsLoadingDetails] = React.useState(false);
 
   React.useEffect(() => {
     if (!token) return;
     const init = async () => {
       await syncTickets();
-      await Promise.all([fetchTicketStats(days), fetchAIInsights()]);
+      await Promise.all([fetchTicketStats(days), fetchAIInsights(), fetchTickets()]);
     };
     init();
   }, [token, days]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const openMetricModal = async (metric: "open" | "resolution" | "escalation") => {
+    setActiveMetricModal(metric);
+    setIsLoadingDetails(true);
+    setMetricDetails(null);
+    try {
+      const apiUrl = (import.meta.env.VITE_API_URL || "https://careagent-ai-be-production.up.railway.app").replace(/\/+$/, "");
+      const res = await fetch(`${apiUrl}/api/tickets/stats/details?metric=${metric}&days=${days}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) setMetricDetails(await res.json());
+    } catch (err) {
+      console.error("[Analytics] Failed to fetch metric details:", err);
+    } finally {
+      setIsLoadingDetails(false);
+    }
+  };
+
   const stats    = ticketStats;
   const insights = aiInsights;
   const channelReplyRates = stats?.channelReplyRates ?? [];
+
+  const miniBarData = React.useMemo(() => {
+    const labels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const today = new Date();
+    const counts: Record<string, number> = {};
+    for (let i = 6; i >= 0; i -= 1) {
+      const date = new Date(today);
+      date.setDate(today.getDate() - i);
+      counts[labels[date.getDay()]] = 0;
+    }
+    tickets.forEach((ticket) => {
+      if (!ticket.createdAt) return;
+      const date = new Date(ticket.createdAt);
+      const daysSince = Math.floor((today.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
+      if (daysSince <= 6) counts[labels[date.getDay()]] = (counts[labels[date.getDay()]] || 0) + 1;
+    });
+    return Object.entries(counts).map(([label, value]) => ({
+      label,
+      value,
+      highlight: label === labels[today.getDay()],
+    }));
+  }, [tickets]);
 
   // Combine per-day data for the grouped bar chart. Previously this was a
   // module-level constant computed once from mockStats at import time;
@@ -135,8 +194,9 @@ export const Analytics = () => {
         <MetricCard
           label="Open Tickets"
           value={String(stats?.openTickets ?? 0)}
-          subtext="Currently active"
+          subtext={`${stats?.openTickets ?? 0} new, ${stats?.escalated ?? 0} escalated`}
           icon={<TrendingUp size={16} />}
+          onClick={() => openMetricModal("open")}
         />
         <MetricCard
           label="Resolved"
@@ -149,12 +209,14 @@ export const Analytics = () => {
           value={stats?.avgResolutionTime ?? "N/A"}
           subtext="Per ticket"
           icon={<TrendingUp size={16} className="text-success" />}
+          onClick={() => openMetricModal("resolution")}
         />
         <MetricCard
           label="Escalation Rate"
           value={stats?.escalationRate ?? "0.0%"}
           subtext="Last 30 days"
           icon={<AlertCircle size={16} className="text-purple" />}
+          onClick={() => openMetricModal("escalation")}
         />
       </div>
 
@@ -316,6 +378,29 @@ export const Analytics = () => {
             </div>
           </Card>
 
+          {/* Recent tickets — moved unchanged from Dashboard */}
+          <Card variant="noPad">
+            <div className="p-5 border-b border-border-faint flex items-center justify-between">
+              <h3 className="text-[13px] font-bold uppercase tracking-widest text-text-muted">Recent Tickets</h3>
+              <Button size="xs" variant="ghost" onClick={() => navigate("/inbox")}>View all</Button>
+            </div>
+            <div className="divide-y divide-border-faint">
+              {isFetchingTickets && tickets.length === 0 ? (
+                <div className="p-5 text-center text-text-muted text-sm">Loading tickets...</div>
+              ) : tickets.length === 0 ? (
+                <div className="p-5 text-center text-text-muted text-sm">No tickets yet.</div>
+              ) : tickets.slice(0, 4).map((ticket) => (
+                <TicketRow
+                  key={ticket.id}
+                  {...ticket}
+                  avatarVariant={ticket.avatarVariant as any}
+                  onClick={() => navigate(`/inbox?ticketId=${ticket.id}`)}
+                  className="cursor-pointer hover:bg-bg-elevated/50 transition-colors"
+                />
+              ))}
+            </div>
+          </Card>
+
           {/* Recurring Issues */}
           <Card>
             <h3 className="text-[12px] font-bold text-text-muted uppercase tracking-widest mb-6">
@@ -391,6 +476,45 @@ export const Analytics = () => {
             </div>
           </Card>
 
+          {/* Sentiment today — moved unchanged from Dashboard */}
+          <Card>
+            <h3 className="text-[13px] font-bold uppercase tracking-widest text-text-muted mb-6">Sentiment Today</h3>
+            {isFetchingStats ? (
+              <div className="text-center text-text-muted text-sm py-4">Loading...</div>
+            ) : stats?.sentimentPct ? (
+              <div className="space-y-5">
+                <div>
+                  <div className="flex justify-between mb-2">
+                    <span className="text-[11px] text-success font-bold uppercase">Positive</span>
+                    <span className="text-[11px] font-mono text-text-muted">{stats.sentimentPct.positive}%</span>
+                  </div>
+                  <ProgressBar value={stats.sentimentPct.positive} color="bg-success" />
+                </div>
+                <div>
+                  <div className="flex justify-between mb-2">
+                    <span className="text-[11px] text-warn font-bold uppercase">Neutral</span>
+                    <span className="text-[11px] font-mono text-text-muted">{stats.sentimentPct.neutral}%</span>
+                  </div>
+                  <ProgressBar value={stats.sentimentPct.neutral} color="bg-warn" />
+                </div>
+                <div>
+                  <div className="flex justify-between mb-2">
+                    <span className="text-[11px] text-danger font-bold uppercase">Frustrated</span>
+                    <span className="text-[11px] font-mono text-text-muted">{stats.sentimentPct.frustrated}%</span>
+                  </div>
+                  <ProgressBar value={stats.sentimentPct.frustrated} color="bg-danger" />
+                </div>
+              </div>
+            ) : (
+              <div className="text-center text-text-muted text-sm py-4">No sentiment data yet.</div>
+            )}
+          </Card>
+
+          <Card>
+            <h3 className="text-[13px] font-bold uppercase tracking-widest text-text-muted mb-6">Ticket volume (7d)</h3>
+            <MiniBarChart data={miniBarData} />
+          </Card>
+
           {/* AI Recommendation */}
           <Card variant="glow" className="bg-gradient-to-br from-brand-faint to-surface border-brand/20">
             <div className="flex items-center gap-3 mb-4">
@@ -447,6 +571,110 @@ export const Analytics = () => {
           </Card>
         </div>
       </div>
+
+      <Modal
+        isOpen={activeMetricModal !== null}
+        onClose={() => setActiveMetricModal(null)}
+        title={
+          activeMetricModal === "open"
+            ? "Open Tickets"
+            : activeMetricModal === "resolution"
+            ? "Average Resolution Time"
+            : "Escalation Rate Details"
+        }
+        description={
+          activeMetricModal === "open"
+            ? `${metricDetails?.count ?? stats?.openTickets ?? 0} open tickets`
+            : activeMetricModal === "resolution"
+            ? `Based on ${metricDetails?.count ?? stats?.resolvedThisPeriod ?? 0} resolved tickets`
+            : `Last ${days} days: ${metricDetails?.ratioText || "0 of 0"} decided tickets escalated`
+        }
+        maxWidth="max-w-2xl"
+      >
+        {isLoadingDetails ? (
+          <div className="text-center text-text-muted text-sm py-12 flex flex-col items-center gap-2">
+            <RefreshCw size={18} className="animate-spin text-brand" />
+            <span>Loading metric details...</span>
+          </div>
+        ) : (
+          <div>
+            {activeMetricModal === "open" && (
+              metricDetails?.items?.length ? (
+                <div className="divide-y divide-border-faint border border-border-faint rounded-xl overflow-hidden bg-surface-high/20 max-h-[420px] overflow-y-auto">
+                  {metricDetails.items.map((item: any) => (
+                    <div
+                      key={item.id}
+                      onClick={() => {
+                        setActiveMetricModal(null);
+                        navigate(`/inbox?ticketId=${item.id}`);
+                      }}
+                      className="p-3.5 flex items-center justify-between hover:bg-surface-high cursor-pointer gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-surface flex items-center justify-center border border-border-faint">
+                          {item.channel === "whatsapp" && <MessageSquare size={14} className="text-success" />}
+                          {item.channel === "facebook" && <MessageSquare size={14} className="text-brand" />}
+                          {item.channel === "instagram" && <Instagram size={14} className="text-danger" />}
+                          {item.channel === "livechat" && <Globe size={14} className="text-teal" />}
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[13px] font-semibold text-text-primary truncate block">{item.customerName || "Customer"}</span>
+                          <span className="text-[11px] text-text-muted capitalize">{item.channel} {item.subject ? `• ${item.subject}` : ""}</span>
+                        </div>
+                      </div>
+                      <span className="text-[11px] text-text-muted font-mono">{formatTimeWaiting(item.receivedAt)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="text-center text-text-muted text-sm py-8">No open tickets right now.</div>
+            )}
+
+            {activeMetricModal === "resolution" && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="p-3 bg-surface-high/30 border border-border-faint rounded-xl">
+                    <div className="text-[11px] text-text-muted">Overall average</div>
+                    <div className="text-xl font-bold text-text-primary mt-1">{metricDetails?.avgResolutionTime || "—"}</div>
+                  </div>
+                  <div className="p-3 bg-surface-high/30 border border-border-faint rounded-xl">
+                    <div className="text-[11px] text-text-muted">AI resolved</div>
+                    <div className="text-xl font-bold text-text-primary mt-1">{metricDetails?.resolutionBreakdown?.ai?.avgResolutionTime || "—"}</div>
+                    <div className="text-[10px] text-text-muted">{metricDetails?.resolutionBreakdown?.ai?.count || 0} tickets</div>
+                  </div>
+                  <div className="p-3 bg-surface-high/30 border border-border-faint rounded-xl">
+                    <div className="text-[11px] text-text-muted">Human resolved</div>
+                    <div className="text-xl font-bold text-text-primary mt-1">{metricDetails?.resolutionBreakdown?.human?.avgResolutionTime || "—"}</div>
+                    <div className="text-[10px] text-text-muted">{metricDetails?.resolutionBreakdown?.human?.count || 0} tickets</div>
+                  </div>
+                </div>
+                <div className="p-3 bg-surface-high/50 border border-border-faint rounded-xl text-xs text-text-muted">
+                  {metricDetails?.calculationExplanation || "Counted from when the message arrived to when the ticket was resolved."}
+                </div>
+              </div>
+            )}
+
+            {activeMetricModal === "escalation" && (
+              <div className="space-y-4">
+                <div className="p-3 bg-surface-high/30 border border-border-faint rounded-xl">
+                  <div className="text-[11px] text-text-muted">Escalation rate</div>
+                  <div className="text-xl font-bold text-text-primary mt-1">{metricDetails?.escalationRate || "—"}</div>
+                  <div className="text-[11px] text-text-muted">{metricDetails?.ratioText || "0 of 0"} decided tickets</div>
+                </div>
+                {metricDetails?.items?.length ? (
+                  <div className="divide-y divide-border-faint border border-border-faint rounded-xl overflow-hidden max-h-[420px] overflow-y-auto">
+                    {metricDetails.items.map((item: any) => (
+                      <div key={item.id} className="p-3">
+                        <div className="text-[13px] font-semibold text-text-primary">{item.customerName || "Customer"}</div>
+                        <div className="text-[11px] text-text-muted">{item.escalationReason || "Escalated for human review"}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : <div className="text-center text-text-muted text-sm py-8">No escalated tickets in this period.</div>}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
     </motion.div>
   );
 };

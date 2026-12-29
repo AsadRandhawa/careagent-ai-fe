@@ -5,25 +5,58 @@ import { Button } from "../components/ui/Button";
 import { useAppStore } from "../store";
 import { useNavigate } from "react-router-dom";
 
+const apiUrl = () =>
+  (import.meta.env.VITE_API_URL || "https://careagent-ai-be-production.up.railway.app").replace(/\/+$/, "");
+
 export const Contact = () => {
   const { user } = useAppStore();
   const navigate = useNavigate();
+  const inquiryType = new URLSearchParams(window.location.search).get("type");
+  const type = inquiryType === "edge_pilot"
+    ? "edge_pilot"
+    : inquiryType === "private_consultation"
+      ? "private_consultation"
+      : "general";
+  const isEdge = type === "edge_pilot";
+  const isPrivate = type === "private_consultation";
   const [form, setForm] = React.useState({
     name: user?.email?.split("@")[0] || "",
     email: user?.email || "",
+    phone: "",
     company: "",
-    message: "Hi, I'm interested in the Enterprise plan. I'd like to discuss pricing and requirements for my team.",
+    message: isEdge
+      ? "I'd like to join the Edge pilot."
+      : isPrivate
+        ? "I'd like to request a Private AI consultation."
+        : "I'd like to discuss CareAgent deployment options.",
+    os: "",
+    ram: "",
+    cpu: "",
+    gpu: "",
+    website: "",
   });
   const [sending, setSending] = React.useState(false);
   const [sent, setSent] = React.useState(false);
+  const [error, setError] = React.useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSending(true);
-    // Simulate sending — in production wire to an email service
-    await new Promise(r => setTimeout(r, 1200));
-    setSending(false);
-    setSent(true);
+    setError("");
+    try {
+      const res = await fetch(`${apiUrl()}/api/contact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type, ...form }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Unable to submit inquiry");
+      setSent(true);
+    } catch (err: any) {
+      setError(err?.message || "Unable to submit inquiry");
+    } finally {
+      setSending(false);
+    }
   };
 
   if (sent) {
@@ -70,20 +103,12 @@ export const Contact = () => {
               <Building size={22} className="text-brand" />
             </div>
             <div>
-              <h1 className="text-xl font-black text-text-primary">Contact Sales</h1>
-              <p className="text-[12px] text-text-muted">Enterprise plan — custom pricing & deployment</p>
-            </div>
-          </div>
-
-          {/* What you get callout */}
-          <div className="bg-brand/5 border border-brand/15 rounded-2xl p-4 mb-6">
-            <div className="text-[11px] font-black text-brand uppercase tracking-widest mb-2">Enterprise includes</div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {["Custom AI Resolutions", "Private Deployment", "Audit Logging", "Account Manager", "SLA Guarantee", "Custom Integrations"].map(f => (
-                <div key={f} className="flex items-center gap-1.5 text-[11px] text-text-muted">
-                  <CheckCircle2 size={10} className="text-brand flex-shrink-0" />{f}
-                </div>
-              ))}
+              <h1 className="text-xl font-black text-text-primary">
+                {isEdge ? "Join the Edge pilot" : isPrivate ? "Request a Private AI consultation" : "Contact CareAgent"}
+              </h1>
+              <p className="text-[12px] text-text-muted">
+                {isEdge ? "Tell us about your local hardware." : isPrivate ? "Discuss private GPU deployment." : "Ask about deployment and pricing."}
+              </p>
             </div>
           </div>
 
@@ -103,6 +128,34 @@ export const Contact = () => {
                     placeholder="Your name"
                   />
                 </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-text-muted uppercase tracking-wide mb-1.5 block">Phone</label>
+                  <input
+                    type="tel"
+                    value={form.phone}
+                    onChange={e => setForm(p => ({ ...p, phone: e.target.value }))}
+                    className="w-full bg-bg border border-border-mid rounded-xl h-10 px-3 text-[13px] text-text-primary outline-none focus:border-brand/50"
+                    placeholder="Phone number (optional)"
+                  />
+                </div>
+
+                {isEdge && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {(["os", "ram", "cpu", "gpu"] as const).map(field =>
+                      <div key={field}>
+                        <label className="text-[11px] font-bold text-text-muted uppercase tracking-wide mb-1.5 block">{field.toUpperCase()}</label>
+                        <input
+                          required
+                          value={form[field]}
+                          onChange={e => setForm(p => ({ ...p, [field]: e.target.value }))}
+                          className="w-full bg-bg border border-border-mid rounded-xl h-10 px-3 text-[13px] text-text-primary outline-none focus:border-brand/50"
+                          placeholder={field === "os" ? "Windows / macOS / Linux" : field.toUpperCase()}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="text-[11px] font-bold text-text-muted uppercase tracking-wide mb-1.5 block">Email</label>
@@ -161,6 +214,17 @@ export const Contact = () => {
                 <><Send size={14} className="mr-2" /> Send Message</>
               )}
             </Button>
+
+            <input
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+              value={form.website}
+              onChange={e => setForm(p => ({ ...p, website: e.target.value }))}
+              className="hidden"
+            />
+
+            {error && <p className="text-[12px] text-danger text-center">{error}</p>}
 
             <p className="text-[10px] text-text-disabled text-center">
               We respond within 4 business hours · support@careagent.ai

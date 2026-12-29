@@ -30,6 +30,38 @@ export interface AIInsights {
   recurringIssues: { title: string; count: number; severity: 'High' | 'Medium' | 'Low' }[];
 }
 
+export type AiProviderType = 'openai' | 'local';
+export type AiConnectionStatus = 'not_configured' | 'connecting' | 'connected' | 'disconnected' | 'failed';
+
+export interface AiProviderConfig {
+  aiProvider: AiProviderType;
+  localAiBaseUrl: string;
+  localAiModel: string;
+  hasLocalAiApiKey: boolean;
+  localAiTemperature: number;
+  localAiMaxTokens: number;
+  localAiTimeoutMs: number;
+  localAiContextWindow: number;
+  localAiLastTestedAt: string | null;
+  localAiLastStatus: AiConnectionStatus;
+  localAiLastError: string | null;
+  localAiLastLatencyMs: number | null;
+  aiProviderUpdatedAt: string | null;
+  loopbackAllowed?: boolean;
+}
+
+export interface AiProviderUpdatePayload {
+  aiProvider?: AiProviderType;
+  localAiBaseUrl?: string | null;
+  localAiModel?: string | null;
+  localAiApiKey?: string;
+  clearLocalAiApiKey?: boolean;
+  localAiTemperature?: number;
+  localAiMaxTokens?: number;
+  localAiTimeoutMs?: number;
+  localAiContextWindow?: number;
+}
+
 interface AppState {
   documents: Document[];
   setDocuments: (docs: Document[] | ((prev: Document[]) => Document[])) => void;
@@ -94,6 +126,30 @@ interface AppState {
   saveKnowledgeBase: () => Promise<void>;
   showOnboarding: boolean;
   setShowOnboarding: (show: boolean) => void;
+
+  // Multi-AI Provider state & actions
+  aiProviderConfig: AiProviderConfig | null;
+  aiConnectionStatus: AiConnectionStatus;
+  isLoadingAiProvider: boolean;
+  isTestingAiConnection: boolean;
+  isDiscoveringModels: boolean;
+  isTestingAiResponse: boolean;
+  discoveredModels: string[];
+  hydrateAiProviderConfig: (config: AiProviderConfig | null) => void;
+  fetchAiProviderConfig: () => Promise<AiProviderConfig | null>;
+  saveAiProviderConfig: (payload: AiProviderUpdatePayload) => Promise<{ ok: boolean; data?: AiProviderConfig; error?: string }>;
+  testAiConnection: (overrides?: Partial<AiProviderUpdatePayload>) => Promise<{ ok: boolean; data?: any; error?: string }>;
+  discoverAiModels: (overrides?: Partial<AiProviderUpdatePayload>) => Promise<{ ok: boolean; models?: string[]; latencyMs?: number; error?: string }>;
+  testAiResponse: (prompt?: string, overrides?: Partial<AiProviderUpdatePayload>) => Promise<{ ok: boolean; data?: any; error?: string }>;
+
+  // Lead Lifecycle & Automation
+  leadStats: any | null;
+  fetchLeadStats: (days?: number) => Promise<any | null>;
+  leadFilter: 'all_conversations' | 'all_leads' | 'QUALIFIED' | 'ELIMINATED' | 'NOT_REPLYING' | 'LOST';
+  setLeadFilter: (filter: 'all_conversations' | 'all_leads' | 'QUALIFIED' | 'ELIMINATED' | 'NOT_REPLYING' | 'LOST') => void;
+  isAnalyzingLeads: boolean;
+  analyzeExistingLeads: () => Promise<{ ok: boolean; data?: any; error?: string }>;
+  updateLeadClassification: (leadId: string, payload: { qualificationStatus?: string; engagementStatus?: string; reason?: string }) => Promise<{ ok: boolean; data?: any; error?: string }>;
 }
 
 const getApiUrl = () => import.meta.env.VITE_API_URL || 'https://careagent-ai-be-production.up.railway.app';
@@ -381,6 +437,13 @@ export const useAppStore = create<AppState>((set, get) => ({
         documents: [],
         brandVoice: 'Professional, concise, but friendly. Use emojis occasionally.',
         businessIdentity: 'We are a fast-growing SaaS company that sells productivity software. Our customers are busy professionals.',
+        aiProviderConfig: null,
+        aiConnectionStatus: 'not_configured',
+        isLoadingAiProvider: false,
+        isTestingAiConnection: false,
+        isDiscoveringModels: false,
+        isTestingAiResponse: false,
+        discoveredModels: [],
       });
     }
     set({ token });
@@ -427,6 +490,218 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
     } catch (err) {
       console.error('Failed to save knowledge base', err);
+    }
+  },
+
+  // ── Multi-AI Provider ──────────────────────────────────
+  aiProviderConfig: null,
+  aiConnectionStatus: 'not_configured',
+  isLoadingAiProvider: false,
+  isTestingAiConnection: false,
+  isDiscoveringModels: false,
+  isTestingAiResponse: false,
+  discoveredModels: [],
+
+  hydrateAiProviderConfig: (config) => {
+    if (!config) {
+      set({ aiProviderConfig: null, aiConnectionStatus: 'not_configured' });
+      return;
+    }
+    set({
+      aiProviderConfig: config,
+      aiConnectionStatus: config.localAiLastStatus || 'not_configured',
+    });
+  },
+
+  fetchAiProviderConfig: async () => {
+    const { token } = get();
+    if (!token) return null;
+    set({ isLoadingAiProvider: true });
+    try {
+      const res = await fetch(`${getApiUrl()}/api/user/ai-provider`, {
+        headers: { Authorization: `Bearer ${token}`, 'Cache-Control': 'no-store' },
+      });
+      if (!res.ok) return null;
+      const data: AiProviderConfig = await res.json();
+      set({
+        aiProviderConfig: data,
+        aiConnectionStatus: data.localAiLastStatus || 'not_configured',
+      });
+      return data;
+    } catch (err) {
+      console.error('Failed to fetch AI provider config:', err);
+      return null;
+    } finally {
+      set({ isLoadingAiProvider: false });
+    }
+  },
+
+  saveAiProviderConfig: async (payload) => {
+    const { token } = get();
+    if (!token) return { ok: false, error: 'Not authenticated' };
+    try {
+      const res = await fetch(`${getApiUrl()}/api/user/ai-provider`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: json.error || 'Failed to save AI provider configuration' };
+      }
+      set({
+        aiProviderConfig: json,
+        aiConnectionStatus: json.localAiLastStatus || 'not_configured',
+      });
+      return { ok: true, data: json };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Network error while saving configuration' };
+    }
+  },
+
+  testAiConnection: async (overrides) => {
+    const { token } = get();
+    if (!token) return { ok: false, error: 'Not authenticated' };
+    set({ isTestingAiConnection: true, aiConnectionStatus: 'connecting' });
+    try {
+      const res = await fetch(`${getApiUrl()}/api/user/ai-provider/test-connection`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(overrides || {}),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        set((state) => ({
+          aiConnectionStatus: 'failed',
+          aiProviderConfig: state.aiProviderConfig
+            ? { ...state.aiProviderConfig, localAiLastStatus: 'failed', localAiLastError: json.error || 'Connection failed' }
+            : state.aiProviderConfig,
+        }));
+        return { ok: false, error: json.error || 'Connection failed' };
+      }
+      const models = Array.isArray(json.models) ? json.models : [];
+      set((state) => ({
+        aiConnectionStatus: 'connected',
+        discoveredModels: models.length > 0 ? models : state.discoveredModels,
+        aiProviderConfig: state.aiProviderConfig
+          ? {
+              ...state.aiProviderConfig,
+              localAiLastStatus: 'connected',
+              localAiLastError: null,
+              localAiLastLatencyMs: json.latencyMs ?? null,
+              localAiLastTestedAt: json.testedAt ?? new Date().toISOString(),
+            }
+          : state.aiProviderConfig,
+      }));
+      return { ok: true, data: json };
+    } catch (err: any) {
+      set({ aiConnectionStatus: 'failed' });
+      return { ok: false, error: err?.message || 'Connection failed' };
+    } finally {
+      set({ isTestingAiConnection: false });
+    }
+  },
+
+  discoverAiModels: async (overrides) => {
+    const { token } = get();
+    if (!token) return { ok: false, error: 'Not authenticated' };
+    set({ isDiscoveringModels: true });
+    try {
+      const res = await fetch(`${getApiUrl()}/api/user/ai-provider/discover-models`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(overrides || {}),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: json.error || 'Failed to discover models' };
+      }
+      const modelIds = Array.isArray(json.models) ? json.models.map((m: any) => m.id).filter(Boolean) : [];
+      set({ discoveredModels: modelIds });
+      return { ok: true, models: modelIds, latencyMs: json.latencyMs };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Failed to discover models' };
+    } finally {
+      set({ isDiscoveringModels: false });
+    }
+  },
+
+  testAiResponse: async (prompt, overrides) => {
+    const { token } = get();
+    if (!token) return { ok: false, error: 'Not authenticated' };
+    set({ isTestingAiResponse: true });
+    try {
+      const res = await fetch(`${getApiUrl()}/api/user/ai-provider/test-response`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ ...(overrides || {}), ...(prompt ? { prompt } : {}) }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: json.error || 'Test response failed' };
+      }
+      return { ok: true, data: json };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Test response failed' };
+    } finally {
+      set({ isTestingAiResponse: false });
+    }
+  },
+
+  leadStats: null,
+  leadFilter: 'all_conversations',
+  setLeadFilter: (leadFilter) => set({ leadFilter }),
+  isAnalyzingLeads: false,
+  fetchLeadStats: async (days = 30) => {
+    const { token } = get();
+    if (!token) return null;
+    try {
+      const res = await fetch(`${getApiUrl()}/api/leads/stats?days=${days}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      set({ leadStats: data });
+      return data;
+    } catch {
+      return null;
+    }
+  },
+  analyzeExistingLeads: async () => {
+    const { token, fetchTickets, fetchLeadStats } = get();
+    if (!token) return { ok: false, error: 'Not authenticated' };
+    set({ isAnalyzingLeads: true });
+    try {
+      const res = await fetch(`${getApiUrl()}/api/leads/analyze-existing`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ limit: 25 }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: json.error || 'Analysis failed' };
+      await Promise.all([fetchTickets(), fetchLeadStats(30)]);
+      return { ok: true, data: json };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Network error' };
+    } finally {
+      set({ isAnalyzingLeads: false });
+    }
+  },
+  updateLeadClassification: async (leadId, payload) => {
+    const { token, fetchTickets, fetchLeadStats } = get();
+    if (!token) return { ok: false, error: 'Not authenticated' };
+    try {
+      const res = await fetch(`${getApiUrl()}/api/leads/${leadId}/classification`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: json.error || 'Update failed' };
+      await Promise.all([fetchTickets(), fetchLeadStats(30)]);
+      return { ok: true, data: json };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Network error' };
     }
   },
 }));
