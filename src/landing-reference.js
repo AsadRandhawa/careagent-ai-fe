@@ -205,10 +205,12 @@ choices.forEach((button, index) =>
     renderDemo("chat");
   }),
 );
-business.addEventListener("change", () => {
-  selectBusiness(business.selectedIndex);
-  renderDemo(board.dataset.channel);
-});
+if (business) {
+  business.addEventListener("change", () => {
+    selectBusiness(business.selectedIndex);
+    renderDemo(board?.dataset?.channel || "chat");
+  });
+}
 options.forEach((option) => option.addEventListener("click", () => renderDemo(option.dataset.demo)));
 document.querySelectorAll("[data-example],.hero a[href='#demo']").forEach((link) => {
   link.addEventListener("click", () => {
@@ -217,28 +219,37 @@ document.querySelectorAll("[data-example],.hero a[href='#demo']").forEach((link)
   });
 });
 
-action.addEventListener("click", () => {
-  const key = board.dataset.channel;
-  const example = businesses[business.selectedIndex][key];
-  const result = element("div", "", "demo-result");
-  const label =
-    key === "review" ? "Sample approved" : key === "search" ? "Visibility check" : "Lead for your team";
-  result.append(element("strong", label, "outcome"));
-  if (example.lead) result.append(element("b", example.lead));
-  result.append(element("p", example.next));
-  scene.append(result);
-  action.hidden = true;
-  trial.hidden = reset.hidden = false;
-  reset.focus({ preventScroll: true });
-  board.querySelector(".board-action").scrollIntoView({ block: "nearest" });
-});
-reset.addEventListener("click", () => {
-  renderDemo(board.dataset.channel);
-  action.focus({ preventScroll: true });
-  board.scrollIntoView({ block: "nearest" });
-});
-selectBusiness(business.selectedIndex);
-renderDemo("chat");
+if (action) {
+  action.addEventListener("click", () => {
+    const key = board.dataset.channel;
+    const example = businesses[business.selectedIndex][key];
+    const result = element("div", "", "demo-result");
+    const label =
+      key === "review" ? "Sample approved" : key === "search" ? "Visibility check" : "Lead for your team";
+    result.append(element("strong", label, "outcome"));
+    if (example.lead) result.append(element("b", example.lead));
+    result.append(element("p", example.next));
+    scene.append(result);
+    action.hidden = true;
+    if (trial) trial.hidden = false;
+    if (reset) {
+      reset.hidden = false;
+      reset.focus({ preventScroll: true });
+    }
+    board.querySelector(".board-action")?.scrollIntoView({ block: "nearest" });
+  });
+}
+if (reset) {
+  reset.addEventListener("click", () => {
+    renderDemo(board.dataset.channel);
+    action?.focus({ preventScroll: true });
+    board.scrollIntoView({ block: "nearest" });
+  });
+}
+if (business && board && scene) {
+  selectBusiness(business.selectedIndex);
+  renderDemo("chat");
+}
 const conversations = document.querySelector("#conversations");
 const replies = document.querySelector("#replies");
 const cost = document.querySelector("#cost");
