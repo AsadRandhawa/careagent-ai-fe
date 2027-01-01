@@ -8,8 +8,8 @@ const apiUrl = () =>
 export const getPaddle = async (): Promise<Paddle | undefined> => {
   if (paddleInstance) return paddleInstance;
   const environment = import.meta.env.VITE_PADDLE_ENVIRONMENT;
-  if (environment !== 'sandbox') {
-    throw new Error('Paddle is configured for sandbox only.');
+  if (environment !== 'sandbox' && environment !== 'production') {
+    throw new Error('Set VITE_PADDLE_ENVIRONMENT to sandbox or production.');
   }
   const token = import.meta.env.VITE_PADDLE_CLIENT_TOKEN;
   if (!token) throw new Error('Paddle checkout is not configured.');
@@ -20,6 +20,12 @@ export const getPaddle = async (): Promise<Paddle | undefined> => {
   });
 
   return paddleInstance;
+};
+
+export const openPaddleTransaction = async (transactionId: string) => {
+  const paddle = await getPaddle();
+  if (!paddle) throw new Error('Paddle checkout could not be initialized.');
+  paddle.Checkout.open({ transactionId });
 };
 
 export const openPaddleCheckout = async (
@@ -41,7 +47,5 @@ export const openPaddleCheckout = async (
     throw new Error('Paddle did not return a checkout transaction.');
   }
 
-  const paddle = await getPaddle();
-  if (!paddle) throw new Error('Paddle checkout could not be initialized.');
-  paddle.Checkout.open({ transactionId: data.transactionId });
+  await openPaddleTransaction(data.transactionId);
 };

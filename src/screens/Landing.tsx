@@ -40,6 +40,7 @@ const referenceBody = Object.entries(assetUrls).reduce(
   landingReferenceHtml.match(BODY_PATTERN)?.[1] ?? "",
 ).replaceAll("https://careagent.flint-sol.com/login", "/login")
   .replaceAll("https://careagent.flint-sol.com/signup", "/signup")
+  .replaceAll("Join Edge pilot", "View plans")
 
 type CapturedListener = {
   target: EventTarget;
@@ -83,6 +84,7 @@ export const Landing = () => {
   const token = useAppStore((state) => state.token);
   const [authOpen, setAuthOpen] = React.useState(false);
   const [authMode, setAuthMode] = React.useState<"login" | "signup">("login");
+  const [redirectToBillingAfterLogin, setRedirectToBillingAfterLogin] = React.useState(false);
 
   const openAuth = React.useCallback((mode: "login" | "signup") => {
     setAuthMode(mode);
@@ -184,6 +186,19 @@ export const Landing = () => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
 
+    const edgePlanLink = target.closest<HTMLAnchorElement>('a[href*="edge_pilot"]');
+    if (edgePlanLink) {
+      event.preventDefault();
+      if (isLoggedIn) {
+        navigate("/billing");
+      } else {
+        setAuthMode("login");
+        setRedirectToBillingAfterLogin(true);
+        setAuthOpen(true);
+      }
+      return;
+    }
+
     const pricingTab = target.closest<HTMLButtonElement>("[data-pricing-tab]");
     if (pricingTab) {
       const selected = pricingTab.dataset.pricingTab;
@@ -197,7 +212,7 @@ export const Landing = () => {
         panel.hidden = panel.dataset.pricingPanel !== selected;
       });
     }
-  }, []);
+  }, [isLoggedIn, navigate]);
 
   return (
     <>
@@ -210,9 +225,11 @@ export const Landing = () => {
         isOpen={authOpen}
         onClose={() => {
           setAuthOpen(false);
+          setRedirectToBillingAfterLogin(false);
           if (location.pathname === "/login" || location.pathname === "/signup") navigate("/");
         }}
         initialMode={authMode}
+        redirectToBillingAfterLogin={redirectToBillingAfterLogin}
       />
     </>
   );

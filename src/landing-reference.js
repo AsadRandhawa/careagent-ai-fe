@@ -169,9 +169,12 @@ function renderDemo(key) {
       ),
     );
   scene.replaceChildren(prompt, response);
-  action.textContent = channels[key].action;
-  action.hidden = false;
-  trial.hidden = reset.hidden = true;
+  if (action) {
+    action.textContent = channels[key].action;
+    action.hidden = false;
+  }
+  if (trial) trial.hidden = true;
+  if (reset) reset.hidden = true;
 }
 function selectBusiness(index) {
   const changed = choices[index].getAttribute("aria-pressed") !== "true";

@@ -512,6 +512,9 @@ export const AIModels = () => {
                 onChange={(e) => setMaxTokens(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl bg-bg border border-border-faint text-[13px] font-mono text-text-primary focus:outline-none focus:ring-2 focus:ring-brand/30"
               />
+              <p className="text-[11px] text-text-muted">
+                For faster, concise replies, try 128 tokens. Raise it if answers are cut off; this limits reply length, not model processing speed.
+              </p>
             </div>
 
             <div className="space-y-1.5">

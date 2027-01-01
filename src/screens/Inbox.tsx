@@ -1,9 +1,9 @@
 import * as React from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
-  Search, Filter, Sparkles, Send, Edit3, RotateCw,
+  Search, Sparkles, Send, Edit3, RotateCw,
   AlertTriangle, User, Hash, MoreVertical, Paperclip,
-  Smile, Plus, MessageCircle, Globe, Instagram,
+  Smile, Plus, MessageCircle, Globe, Instagram, Inbox as InboxIcon,
 } from "lucide-react";
 import { SectionHeader } from "../components/SectionHeader";
 import { TicketRow } from "../components/TicketRow";
@@ -22,7 +22,7 @@ type AIDraftResponse = { status: "draft" | "escalated"; reason?: string; draft?:
 
 // ── Channel config ────────────────────────────────────────────────────────────
 const CHANNELS = [
-  { id: "All",      label: "All",      icon: null,                  accent: "", bg: "", text: "", dot: "" },
+  { id: "All",      label: "All channels", icon: <InboxIcon size={14} />, accent: "border-brand/30", bg: "bg-brand/5", text: "text-brand", dot: "bg-brand" },
   { id: "whatsapp", label: "WhatsApp", icon: <MessageCircle size={14} />, accent: "border-[#25D366]/50", bg: "bg-[#25D366]/8",   text: "text-[#25D366]",   dot: "bg-[#25D366]"   },
   {
     id: "facebook", label: "Facebook",
@@ -108,6 +108,11 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
   const { toast } = useToast();
 
   const selectedTicket = tickets.find(t => t.id === selectedId);
+  const selectedChannelId = (selectedTicket as any)?.channel;
+  const selectedChannel = CHANNELS.find(channel => channel.id === selectedChannelId);
+  const selectedChannelLabel = selectedChannel?.label || (selectedChannelId === "gmail" ? "Email" : "Conversation");
+  const selectedContact = [selectedTicket?.email, (selectedTicket as any)?.phoneNumber]
+    .find(value => typeof value === "string" && value.trim() && value !== "Unknown");
 
   // ── Per-channel escalation counts ────────────────────────────────────────────
   const channelEscCounts = React.useMemo(() => {
@@ -116,13 +121,16 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
       facebook:  { total: 0, escalated: 0 },
       instagram: { total: 0, escalated: 0 },
       website:   { total: 0, escalated: 0 },
+      All:       { total: 0, escalated: 0 },
     };
     tickets.forEach(t => {
       const ch = ((t as any).channel as string | undefined) ?? "";
-      if (!counts[ch]) return;
-      counts[ch].total++;
-      if (t.status === "escalated" || aiDrafts[t.id]?.status === "escalated") {
-        counts[ch].escalated++;
+      const escalated = t.status === "escalated" || aiDrafts[t.id]?.status === "escalated";
+      counts.All.total++;
+      if (escalated) counts.All.escalated++;
+      if (counts[ch] && ch !== "All") {
+        counts[ch].total++;
+        if (escalated) counts[ch].escalated++;
       }
     });
     return counts;
@@ -448,8 +456,8 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
       className="flex flex-col h-full bg-bg"
     >
       {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <div className="px-8 pt-6 pb-0 bg-glass sticky top-0 z-10">
-        <div className="flex items-center justify-between mb-4">
+      <div className="px-5 pt-4 pb-0 bg-glass sticky top-0 z-10">
+        <div className="flex items-center justify-between mb-3">
           <SectionHeader title="Active Inbox" className="mb-0" />
           <div className="flex items-center gap-2">
             <Button
@@ -469,26 +477,27 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
               }}
             >
               <Sparkles size={14} className={isAnalyzingLeads ? "animate-spin" : ""} />
-              {isAnalyzingLeads ? "Analyzing..." : "Analyze Existing Leads"}
+              {isAnalyzingLeads ? "Analyzing..." : "Analyze leads"}
             </Button>
-            <IconButton><Filter size={16} /></IconButton>
             <Button size="sm" variant="primary" icon={<Plus size={14} />}>New Ticket</Button>
           </div>
         </div>
 
         {/* ── Sidebar-style Channel Boxes ────────────────────────────────── */}
-        <div className="flex items-center gap-2 mb-3">
-          {CHANNELS.filter(c => c.id !== "All").map(ch => {
+        <div role="group" aria-label="Filter conversations by channel" className="flex items-center gap-2 mb-2 overflow-x-auto no-scrollbar">
+          {CHANNELS.map(ch => {
             const meta = channelEscCounts[ch.id] ?? { total: 0, escalated: 0 };
             const isActive = activeChannel === ch.id;
             return (
               <button
                 key={ch.id}
-                onClick={() => setActiveChannel(isActive ? "All" : ch.id)}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => setActiveChannel(ch.id)}
                 className={cn(
-                  "flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border transition-all duration-150 flex-1 group",
+                  "flex min-w-[120px] md:min-w-0 items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition-all duration-150 flex-1 group",
                   isActive
-                    ? cn("border-l-2", ch.accent, ch.bg, "border-border-faint shadow-sm")
+                    ? cn(ch.accent, ch.bg, "shadow-sm")
                     : "bg-bg-elevated/60 border-border-faint hover:bg-surface/60 hover:border-border-mid"
                 )}
               >
@@ -502,7 +511,7 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
                     </span>
                   </div>
                   <span className={cn(
-                    "text-[12px] font-semibold",
+                    "text-[11px] font-semibold truncate",
                     isActive ? ch.text : "text-text-muted group-hover:text-text-second"
                   )}>
                     {ch.label}
@@ -525,34 +534,38 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
         </div>
 
         {/* ── Lead Filtration Tabs ───────────────────────────────────────── */}
-        <div className="flex items-center gap-1.5 pb-3 border-b border-border-faint overflow-x-auto snap-x no-scrollbar">
-          {[
-            { id: "all_conversations", label: "All Conversations", count: leadCounts.all_conversations },
-            { id: "all_leads", label: "All Leads", count: leadCounts.all_leads },
-            { id: "QUALIFIED", label: "Qualified Leads", count: leadCounts.QUALIFIED },
-            { id: "ELIMINATED", label: "Eliminated Leads", count: leadCounts.ELIMINATED },
-            { id: "NOT_REPLYING", label: "Leads Not Replying", count: leadCounts.NOT_REPLYING },
-            { id: "LOST", label: "Lost Leads", count: leadCounts.LOST },
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setLeadFilter(tab.id as any)}
-              className={cn(
-                "px-3 py-1 rounded-full text-[12px] font-semibold transition-all flex items-center gap-1.5",
-                leadFilter === tab.id
-                  ? "bg-brand text-white shadow-sm"
-                  : "bg-surface border border-border-faint text-text-muted hover:text-text-primary"
-              )}
-            >
-              <span>{tab.label}</span>
-              <span className={cn(
-                "text-[10px] font-mono px-1.5 py-0.2 rounded-full",
-                leadFilter === tab.id ? "bg-white/20 text-white" : "bg-bg text-text-secondary"
-              )}>
-                {tab.count}
-              </span>
-            </button>
-          ))}
+        <div className="flex items-center gap-3 pb-2 border-b border-border-faint">
+          <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-text-disabled">Views</span>
+          <div role="group" aria-label="Filter conversations by lead status" className="flex min-w-0 items-center gap-1.5 overflow-x-auto snap-x no-scrollbar">
+            {[
+              { id: "all_conversations", label: "All Conversations", count: leadCounts.all_conversations },
+              { id: "all_leads", label: "All Leads", count: leadCounts.all_leads },
+              { id: "QUALIFIED", label: "Qualified Leads", count: leadCounts.QUALIFIED },
+              { id: "ELIMINATED", label: "Eliminated Leads", count: leadCounts.ELIMINATED },
+              { id: "NOT_REPLYING", label: "Leads Not Replying", count: leadCounts.NOT_REPLYING },
+              { id: "LOST", label: "Lost Leads", count: leadCounts.LOST },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setLeadFilter(tab.id as any)}
+                className={cn(
+                  "px-3 py-1 rounded-full text-[12px] font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap",
+                  leadFilter === tab.id
+                    ? "bg-brand text-white shadow-sm"
+                    : "bg-surface border border-border-faint text-text-muted hover:text-text-primary"
+                )}
+              >
+                <span>{tab.label}</span>
+                <span className={cn(
+                  "text-[10px] font-mono px-1.5 py-0.2 rounded-full",
+                  leadFilter === tab.id ? "bg-white/20 text-white" : "bg-bg text-text-secondary"
+                )}>
+                  {tab.count}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -560,18 +573,25 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
       <div className="flex flex-1 overflow-hidden">
         {/* Left Panel: Ticket List */}
         <div className={cn(
-          "w-full lg:w-[320px] flex-col border-r border-border-faint h-full bg-bg-elevated/20",
+          "w-full shrink-0 lg:w-[340px] 2xl:w-[360px] flex-col border-r border-border-faint h-full bg-bg-elevated/20",
           mobileShowThread ? "hidden lg:flex" : "flex"
         )}>
-          <div className="p-4 border-b border-border-faint">
+          <div className="px-3 py-3 border-b border-border-faint">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[12px] font-bold text-text-primary">Conversations</span>
+              <span className="text-[10px] font-semibold text-text-muted bg-surface-high rounded-full px-2 py-0.5">
+                {filteredTickets.length}
+              </span>
+            </div>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={14} />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search"
-                className="w-full bg-bg border border-border-mid rounded-lg h-9 pl-9 pr-3 text-[12px] placeholder:text-text-muted outline-none focus:border-brand/40"
+                placeholder="Search names or messages"
+                aria-label="Search conversations by name or message"
+                className="w-full bg-bg border border-border-mid rounded-lg h-10 pl-9 pr-3 text-[12px] placeholder:text-text-muted outline-none focus:border-brand/40"
               />
             </div>
           </div>
@@ -601,22 +621,26 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
         </div>
 
         {/* Right Panel: Conversation */}
-        <div className="flex-1 flex flex-col h-full bg-bg">
+        <div className="min-w-0 flex-1 flex flex-col h-full bg-bg">
           {selectedTicket ? (
             <>
               {/* Conversation Header */}
-              <div className="h-16 flex items-center justify-between px-6 border-b border-border-faint bg-bg-elevated/10">
-                <div className="flex items-center gap-4">
-                  <Avatar initials={selectedTicket.initials} size={32} variant={selectedTicket.avatarVariant as any} />
-                  <div>
-                    <h2 className="text-[14px] font-bold text-text-primary leading-tight">{selectedTicket.customerName}</h2>
-                    <div className="flex items-center gap-3 mt-0.5">
-                      <span className="text-[10px] font-mono text-text-muted flex items-center gap-1">
-                        <User size={10} /> {selectedTicket.email}
-                      </span>
-                      <span className="text-[10px] font-mono text-text-muted flex items-center gap-1">
-                        <Hash size={10} /> {selectedTicket.id}
-                      </span>
+              <div className="min-h-16 flex items-center justify-between gap-3 px-4 md:px-6 py-2 border-b border-border-faint bg-bg-elevated/10">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar initials={selectedTicket.initials} size={36} variant={selectedTicket.avatarVariant as any} />
+                  <div className="min-w-0">
+                    <h2 className="text-[15px] font-bold text-text-primary leading-tight truncate">{selectedTicket.customerName}</h2>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
+                      <Badge variant="default" size="xs" className="bg-surface border-border-mid inline-flex items-center gap-1">
+                        {selectedChannel?.icon || <MessageCircle size={11} />}
+                        {selectedChannelLabel}
+                      </Badge>
+                      {selectedContact && (
+                        <span className="text-[11px] text-text-muted flex items-center gap-1 truncate">
+                          {selectedTicket.email === selectedContact ? <User size={11} /> : <Hash size={11} />}
+                          {selectedContact}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -701,7 +725,7 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
               )}
 
               {/* Conversation Thread */}
-              <div className="flex-1 overflow-y-auto p-8 space-y-8">
+              <div className="flex-1 overflow-y-auto px-4 py-5 md:px-6 md:py-6 space-y-6">
                 <div className="flex flex-col items-center">
                   <Badge variant="default" size="xs" className="mb-4">
                     {formatDateSeparator((selectedTicket as any).createdAt || (selectedTicket as any).receivedAt)}
@@ -868,7 +892,7 @@ export const Inbox = ({ defaultFilter = "All" }: { defaultFilter?: string }) => 
               </div>
 
               {/* Manual Reply Bar */}
-              <div className="p-6 bg-bg-elevated/20 border-t border-border-faint">
+              <div className="p-4 bg-bg-elevated/20 border-t border-border-faint">
                 <div className="relative group">
                   <div className="absolute inset-0 bg-brand/5 blur-xl group-focus-within:bg-brand/10 transition-all rounded-full" />
                   <div className="relative flex items-center bg-bg border border-border-mid group-focus-within:border-brand/40 rounded-2xl h-14 pl-4 pr-2 transition-all">

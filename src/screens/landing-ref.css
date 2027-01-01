@@ -1854,3 +1854,445 @@
     transition: none !important;
   }
 }
+
+.landing-ref .how-it-works {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 4% 5%, rgb(91 121 255 / 10%), transparent 34%),
+    linear-gradient(180deg, #f8faff 0%, #f2f6ff 100%);
+  border-block: 1px solid #e8edf8;
+}
+.landing-ref .how-it-works::before,
+.landing-ref .how-it-works::after {
+  position: absolute;
+  z-index: -1;
+  content: "";
+  width: 270px;
+  aspect-ratio: 1;
+  border: 1px solid rgb(36 79 232 / 8%);
+  border-radius: 50%;
+}
+.landing-ref .how-it-works::before {
+  top: 8%;
+  right: -120px;
+  box-shadow: 0 0 0 24px rgb(36 79 232 / 3%), 0 0 0 48px rgb(36 79 232 / 2%);
+}
+.landing-ref .how-it-works::after {
+  bottom: -230px;
+  left: -145px;
+}
+.landing-ref .how-heading {
+  max-width: 720px;
+  margin: 0 auto 42px;
+  text-align: center;
+}
+.landing-ref .how-heading .label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 13px;
+  color: var(--blue);
+  font-size: 0.9rem;
+  font-weight: 760;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.landing-ref .how-heading .label::before {
+  width: 8px;
+  height: 8px;
+  content: "";
+  border-radius: 50%;
+  background: #ff8d35;
+  box-shadow: 0 0 0 5px rgb(255 141 53 / 14%);
+}
+.landing-ref .how-heading h2 {
+  max-width: 660px;
+  margin-inline: auto;
+}
+.landing-ref .how-heading > p:last-child {
+  max-width: 590px;
+  margin: 16px auto 0;
+  font-size: 1.08rem;
+}
+.landing-ref .workflow-steps {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 17px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.landing-ref .workflow-step {
+  position: relative;
+  min-width: 0;
+  padding: 22px 20px 20px;
+  border: 1px solid #e3eaf7;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 12px 32px rgb(29 50 103 / 5%);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+.landing-ref .workflow-step:hover {
+  transform: translateY(-5px);
+  border-color: #c4d2ff;
+  box-shadow: 0 20px 42px rgb(29 50 103 / 10%);
+}
+.landing-ref .workflow-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 25px;
+}
+.landing-ref .workflow-number {
+  color: #7887a1;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.landing-ref .workflow-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border: 1px solid #dfe7ff;
+  border-radius: 15px;
+  background: linear-gradient(145deg, #f1f5ff, #e5ecff);
+  color: var(--blue);
+}
+.landing-ref .workflow-icon svg {
+  width: 24px;
+  height: 24px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+.landing-ref .workflow-step h3 {
+  margin: 0;
+  font-size: 1.22rem;
+  letter-spacing: -0.035em;
+}
+.landing-ref .workflow-step p {
+  min-height: 76px;
+  margin-top: 10px;
+  font-size: 0.96rem;
+  line-height: 1.55;
+}
+.landing-ref .workflow-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 17px;
+}
+.landing-ref .workflow-tags span {
+  padding: 5px 9px;
+  border: 1px solid #e5eaf4;
+  border-radius: 999px;
+  background: #f8faff;
+  color: #52617a;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.landing-ref .workflow-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 25px;
+  padding: 16px 19px;
+  border: 1px solid #dce6fa;
+  border-radius: 15px;
+  background: rgb(255 255 255 / 76%);
+}
+.landing-ref .workflow-note-mark {
+  display: grid;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e7f7ef;
+  color: #14834d;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+.landing-ref .workflow-note p {
+  color: var(--ink);
+  font-size: 0.94rem;
+  font-weight: 650;
+}
+.landing-ref .workflow-note a {
+  margin-left: auto;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.landing-ref .workflow-note a span {
+  display: inline-block;
+  margin-left: 4px;
+  transition: transform 0.2s ease;
+}
+.landing-ref .workflow-note a:hover span {
+  transform: translateX(3px);
+}
+
+.landing-ref .closing {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 82% 50%, rgb(124 150 255 / 30%), transparent 25%),
+    linear-gradient(118deg, #17245d 0%, #263fc0 52%, #405feb 100%);
+}
+.landing-ref .closing::before {
+  top: -225px;
+  right: 7%;
+  width: 470px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  box-shadow:
+    0 0 0 38px rgb(255 255 255 / 4%),
+    0 0 0 78px rgb(255 255 255 / 3%);
+}
+.landing-ref .closing::after {
+  position: absolute;
+  z-index: -1;
+  bottom: -160px;
+  left: 18%;
+  width: 290px;
+  aspect-ratio: 1;
+  content: "";
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 50%;
+}
+.landing-ref .closing .wrap.closing-layout {
+  gap: 50px;
+  padding-block: clamp(54px, 7vw, 88px);
+}
+.landing-ref .closing-copy {
+  max-width: 690px;
+}
+.landing-ref .closing-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 14px;
+  color: #d7e1ff;
+  font-size: 0.88rem;
+  font-weight: 750;
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+.landing-ref .closing-kicker span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffad68;
+  box-shadow: 0 0 0 5px rgb(255 173 104 / 15%);
+}
+.landing-ref .closing h2 {
+  max-width: 670px;
+  color: #fff;
+  font-size: clamp(2.15rem, 4vw, 3.35rem);
+  letter-spacing: -0.055em;
+}
+.landing-ref .closing-copy > p:last-child {
+  max-width: 560px;
+  margin-top: 14px;
+  color: #e0e7ff;
+  font-size: 1.08rem;
+}
+.landing-ref .closing-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+.landing-ref .closing .button.pale {
+  gap: 12px;
+  padding: 16px 22px;
+  border: 1px solid rgb(255 255 255 / 78%);
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgb(9 20 67 / 20%);
+  color: #17245d;
+  font-weight: 750;
+}
+.landing-ref .closing .button.pale:hover {
+  transform: translateY(-3px);
+  border-color: #fff;
+  background: #f2f5ff;
+  box-shadow: 0 16px 34px rgb(9 20 67 / 28%);
+  color: #1737b3;
+}
+.landing-ref .closing .button.pale span {
+  font-size: 1.15rem;
+  transition: transform 0.2s ease;
+}
+.landing-ref .closing .button.pale:hover span {
+  transform: translateX(3px);
+}
+.landing-ref .closing-secondary {
+  padding: 5px 0;
+  color: #e2e8ff;
+  font-size: 0.93rem;
+  text-decoration-color: rgb(226 232 255 / 45%);
+}
+.landing-ref .closing-secondary:hover {
+  color: #fff;
+  text-decoration-color: currentColor;
+}
+.landing-ref .site-footer {
+  background: #111b36;
+  color: #fff;
+}
+.landing-ref .footer-main {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.7fr) minmax(150px, 0.75fr) minmax(180px, 0.75fr);
+  gap: clamp(32px, 7vw, 100px);
+  padding-block: 54px 46px;
+}
+.landing-ref .footer-brand .brand {
+  display: inline-flex;
+}
+.landing-ref .footer-brand .brand img {
+  width: 180px;
+  filter: brightness(0) invert(1);
+}
+.landing-ref .footer-brand p {
+  max-width: 340px;
+  margin-top: 18px;
+  color: #b7c2d9;
+  font-size: 0.97rem;
+}
+.landing-ref .footer-column h2 {
+  margin: 3px 0 17px;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 760;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.landing-ref .footer-column nav {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 11px;
+}
+.landing-ref .footer-column nav a {
+  color: #b7c2d9;
+  font-size: 0.94rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+.landing-ref .footer-column nav a:hover {
+  transform: translateX(3px);
+  color: #fff;
+}
+.landing-ref .footer-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 18px 22px;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+  color: #aab6cf;
+  font-size: 0.84rem;
+}
+.landing-ref .footer-bottom small {
+  font-size: inherit;
+}
+.landing-ref .footer-bottom a {
+  color: #d9e2f5;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.landing-ref .footer-bottom a:hover {
+  color: #fff;
+}
+.landing-ref .footer-bottom a span {
+  display: inline-block;
+  margin-left: 4px;
+  transition: transform 0.2s ease;
+}
+.landing-ref .footer-bottom a:hover span {
+  transform: translateY(-3px);
+}
+
+@media (max-width: 1000px) {
+  .landing-ref .workflow-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .landing-ref .workflow-step p {
+    min-height: 0;
+  }
+  .landing-ref .closing .wrap.closing-layout {
+    gap: 32px;
+  }
+}
+@media (max-width: 740px) {
+  .landing-ref .how-heading {
+    margin-bottom: 28px;
+    text-align: left;
+  }
+  .landing-ref .how-heading h2 {
+    margin-inline: 0;
+    font-size: clamp(2rem, 8vw, 2.8rem);
+  }
+  .landing-ref .how-heading > p:last-child {
+    margin-inline: 0;
+  }
+  .landing-ref .workflow-steps {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .landing-ref .workflow-step {
+    padding: 19px;
+  }
+  .landing-ref .workflow-step-top {
+    margin-bottom: 18px;
+  }
+  .landing-ref .workflow-note {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .landing-ref .workflow-note a {
+    width: 100%;
+    margin: 2px 0 0 38px;
+  }
+  .landing-ref .closing .wrap.closing-layout {
+    align-items: flex-start;
+    gap: 27px;
+    padding-block: 52px;
+  }
+  .landing-ref .closing-actions {
+    width: 100%;
+  }
+  .landing-ref .closing .button.pale {
+    width: 100%;
+  }
+  .landing-ref .footer-main {
+    grid-template-columns: 1fr 1fr;
+    gap: 35px 22px;
+    padding-block: 42px 34px;
+  }
+  .landing-ref .footer-brand {
+    grid-column: 1 / -1;
+  }
+  .landing-ref .footer-bottom {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-ref .workflow-step,
+  .landing-ref .workflow-note a span,
+  .landing-ref .closing .button.pale span,
+  .landing-ref .footer-column nav a,
+  .landing-ref .footer-bottom a span {
+    transition: none;
+  }
+}

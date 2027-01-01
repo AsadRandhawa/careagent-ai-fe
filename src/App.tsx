@@ -21,6 +21,7 @@ import { Privacy } from "./screens/Privacy";
 import { Admin } from "./screens/Admin";
 import { AIModels } from "./screens/AIModels";
 import { LeadAutomation } from "./screens/LeadAutomation";
+import { PaddlePaymentLink } from "./screens/PaddlePaymentLink";
 import { AnimatePresence, motion } from "motion/react";
 import { Skeleton } from "./components/ui/AtomsMisc";
 import { Routes, Route, useLocation, Navigate } from "react-router-dom";
@@ -114,6 +115,13 @@ export default function App() {
     location.pathname === "/refund-policy" ||
     location.pathname === "/terms" ||
     location.pathname.endsWith(".html");
+
+  const paddleTransactionId = location.pathname === "/dashboard"
+    ? new URLSearchParams(location.search).get("_ptxn")
+    : null;
+  if (paddleTransactionId) {
+    return <PaddlePaymentLink transactionId={paddleTransactionId} />;
+  }
 
   // Unauthenticated visitor hitting a protected route directly (typed URL,
   // stale bookmark, shared link, or a token that just expired above) — send

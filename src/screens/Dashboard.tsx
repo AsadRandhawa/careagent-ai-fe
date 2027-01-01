@@ -3,15 +3,14 @@ import { motion } from "motion/react";
 import {
   ChevronLeft,
   ChevronRight,
-  Download,
+  ArrowUpRight,
   Mail,
   Phone,
-  Printer,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { SectionHeader } from "../components/SectionHeader";
 import { Card } from "../components/Card";
 import { Badge } from "../components/ui/Badge";
@@ -20,7 +19,7 @@ import { useToast } from "../components/ToastProvider";
 import { useAppStore } from "../store";
 
 type Period = "today" | "week" | "month";
-type LeadGroup = "new" | "hot" | "qualified" | "eliminated" | "not_replying";
+type LeadGroup = "new" | "hot" | "qualified" | "eliminated" | "not_replying" | "fee_submitted";
 
 type Lead = {
   id: string;
@@ -40,6 +39,7 @@ type Lead = {
   reasons?: string | null;
   otherNotes?: string | null;
   eliminationReason?: string | null;
+  lostReason?: string | null;
   qualificationReason?: string | null;
   createdAt?: string;
   updatedAt?: string;
@@ -53,7 +53,6 @@ type Lead = {
 type LeadStats = {
   counts: Record<LeadGroup, number>;
   overallTotalLeads: number;
-  eliminationReasons?: Array<{ reason: string; count: number }>;
   period: Period;
   range: { start: string; end: string };
   timeZone: string;
@@ -63,8 +62,9 @@ const GROUPS: Array<{ key: LeadGroup; label: string }> = [
   { key: "new", label: "Total leads" },
   { key: "hot", label: "Hot" },
   { key: "qualified", label: "Qualified" },
-  { key: "eliminated", label: "Eliminated" },
   { key: "not_replying", label: "Not replying" },
+  { key: "fee_submitted", label: "Fee submitted" },
+  { key: "eliminated", label: "Eliminated" },
 ];
 
 const PERIODS: Array<{ key: Period; label: string }> = [
@@ -74,6 +74,29 @@ const PERIODS: Array<{ key: Period; label: string }> = [
 ];
 
 const apiUrl = (import.meta.env.VITE_API_URL || "https://careagent-ai-be-production.up.railway.app").replace(/\/+$/, "");
+
+const fetchAllPeriodLeads = async (token: string, period: Period): Promise<Lead[]> => {
+  const fetchPage = async (page: number) => {
+    const params = new URLSearchParams({
+      period,
+      group: "new",
+      page: String(page),
+      pageSize: "100",
+      sort: "updatedAt:desc",
+    });
+    const res = await fetch(`${apiUrl}/api/leads?${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error("Failed to load leads for the dashboard summary");
+    return res.json() as Promise<{ leads: Lead[]; totalPages: number }>;
+  };
+
+  const firstPage = await fetchPage(1);
+  const remainingPages = await Promise.all(
+    Array.from({ length: Math.max(0, firstPage.totalPages - 1) }, (_, index) => fetchPage(index + 2)),
+  );
+  return [firstPage, ...remainingPages].flatMap((page) => page.leads);
+};
 
 const formatDate = (value: string, timeZone: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-US", { ...options, timeZone }).format(new Date(value));
@@ -102,6 +125,7 @@ const formatMessageTime = (value?: string | null) => {
 };
 
 export const Dashboard = () => {
+  const navigate = useNavigate();
   const { token, ticketStats, fetchTicketStats } = useAppStore();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -121,11 +145,15 @@ export const Dashboard = () => {
   const [selectedLead, setSelectedLead] = React.useState<Lead | null>(null);
   const [selectedLeadId, setSelectedLeadId] = React.useState<string | null>(null);
   const [isSavingLead, setIsSavingLead] = React.useState(false);
+  const [isSavingClassification, setIsSavingClassification] = React.useState(false);
+  const [classificationReason, setClassificationReason] = React.useState("");
   const [editForm, setEditForm] = React.useState({
     name: "",
     phone: "",
     email: "",
     interestLevel: "",
+    qualificationStatus: "",
+    engagementStatus: "",
     programInterest: "",
     budget: "",
     admissionEligibility: "",
@@ -168,11 +196,40 @@ export const Dashboard = () => {
         }),
       ]);
       if (!statsRes.ok || !listRes.ok) throw new Error("Lead report request failed");
-      const [nextStats, nextList] = await Promise.all([statsRes.json(), listRes.json()]);
+      const [statsData, nextList] = await Promise.all([statsRes.json(), listRes.json()]);
+      let nextStats: LeadStats = statsData;
+      let feeSubmittedLeads: Lead[] | null = null;
+      if (typeof nextStats.counts?.fee_submitted !== "number") {
+        feeSubmittedLeads = await fetchAllPeriodLeads(token, period);
+        nextStats = {
+          ...nextStats,
+          counts: {
+            ...nextStats.counts,
+            fee_submitted: feeSubmittedLeads.filter((lead) => lead.leadStatus === "Fee Submitted").length,
+          },
+        };
+      }
+
       setStats(nextStats);
-      setLeads(nextList.leads || []);
-      setTotal(nextList.total || 0);
-      setTotalPages(Math.max(1, nextList.totalPages || 1));
+      if (group === "fee_submitted" && feeSubmittedLeads) {
+        const search = q.trim().toLowerCase();
+        const matchingLeads = feeSubmittedLeads
+          .filter((lead) => lead.leadStatus === "Fee Submitted")
+          .filter((lead) => !search || [lead.name, lead.email, lead.phone, lead.programInterest]
+            .some((value) => value?.toLowerCase().includes(search)))
+          .sort((a, b) => {
+            if (sort === "name:asc") return a.name.localeCompare(b.name);
+            const dateField = sort.startsWith("createdAt:") ? "createdAt" : "updatedAt";
+            return new Date(b[dateField] || 0).getTime() - new Date(a[dateField] || 0).getTime();
+          });
+        setLeads(matchingLeads.slice((page - 1) * 25, page * 25));
+        setTotal(matchingLeads.length);
+        setTotalPages(Math.max(1, Math.ceil(matchingLeads.length / 25)));
+      } else {
+        setLeads(nextList.leads || []);
+        setTotal(nextList.total || 0);
+        setTotalPages(Math.max(1, nextList.totalPages || 1));
+      }
     } catch (err) {
       console.error("[Dashboard] Failed to load lead report:", err);
       toast("Failed to load lead report", "error");
@@ -204,6 +261,8 @@ export const Dashboard = () => {
         phone: detail.phone || "",
         email: detail.email || "",
         interestLevel: detail.interestLevel || "",
+        qualificationStatus: detail.qualificationStatus || "NEW",
+        engagementStatus: detail.engagementStatus || "ACTIVE",
         programInterest: detail.programInterest || "",
         budget: detail.budget || "",
         admissionEligibility: detail.admissionEligibility || "",
@@ -215,6 +274,7 @@ export const Dashboard = () => {
         reasons: detail.reasons || "",
         otherNotes: detail.otherNotes || "",
       });
+      setClassificationReason(detail.eliminationReason || detail.lostReason || "");
     } catch (err) {
       console.error("[Dashboard] Failed to load lead detail:", err);
       toast("Failed to load lead details", "error");
@@ -224,6 +284,12 @@ export const Dashboard = () => {
 
   const handleSaveLead = async () => {
     if (!selectedLead || !token) return;
+    const {
+      interestLevel: _interestLevel,
+      qualificationStatus: _qualificationStatus,
+      engagementStatus: _engagementStatus,
+      ...leadUpdates
+    } = editForm;
     setIsSavingLead(true);
     try {
       const res = await fetch(`${apiUrl}/api/leads/${selectedLead.id}`, {
@@ -232,7 +298,7 @@ export const Dashboard = () => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(editForm),
+        body: JSON.stringify(leadUpdates),
       });
       if (!res.ok) throw new Error("Failed to save lead");
       const updated = await res.json();
@@ -247,56 +313,85 @@ export const Dashboard = () => {
     }
   };
 
+  const handleSaveClassification = async () => {
+    if (!selectedLead || !token) return;
+
+    const changes: {
+      qualificationStatus?: string;
+      engagementStatus?: string;
+      interestLevel?: string | null;
+      reason?: string;
+    } = {};
+    if (editForm.qualificationStatus !== (selectedLead.qualificationStatus || "NEW")) {
+      changes.qualificationStatus = editForm.qualificationStatus;
+    }
+    if (editForm.engagementStatus !== (selectedLead.engagementStatus || "ACTIVE")) {
+      changes.engagementStatus = editForm.engagementStatus;
+    }
+    if (editForm.interestLevel !== (selectedLead.interestLevel || "")) {
+      changes.interestLevel = editForm.interestLevel || null;
+    }
+    if (Object.keys(changes).length === 0) {
+      toast("No classification changes to apply", "info");
+      return;
+    }
+
+    const reason = classificationReason.trim();
+    const requiresReason =
+      changes.qualificationStatus === "ELIMINATED" || changes.engagementStatus === "LOST";
+    if (requiresReason && !reason) {
+      toast("Add a reason before eliminating or marking a lead as lost", "error");
+      return;
+    }
+    if (requiresReason) changes.reason = reason;
+
+    setIsSavingClassification(true);
+    try {
+      const res = await fetch(`${apiUrl}/api/leads/${selectedLead.id}/classification`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(changes),
+      });
+      const responseBody = await res.json();
+      if (!res.ok) throw new Error(responseBody.error || "Failed to update lead classification");
+
+      setSelectedLead((prev) => (prev ? { ...prev, ...responseBody } : responseBody));
+      setLeads((prev) => prev.map((lead) => (lead.id === selectedLead.id ? { ...lead, ...responseBody } : lead)));
+      toast("Lead classification updated", "success");
+      await fetchReport();
+    } catch (err) {
+      console.error("[Dashboard] Failed to update lead classification:", err);
+      toast(err instanceof Error ? err.message : "Failed to update lead classification", "error");
+    } finally {
+      setIsSavingClassification(false);
+    }
+  };
+
   const handleRefresh = async () => {
     setIsRefreshing(true);
     await Promise.all([fetchReport(), fetchTicketStats(30)]);
     setIsRefreshing(false);
   };
 
-  const exportCsv = () => {
-    if (leads.length === 0) {
-      toast("No leads to export", "error");
-      return;
-    }
-    const headers = ["Name", "Phone", "Email", "Channel", "Program", "Budget", "Eligibility", "Interest", "Qualification", "Engagement", "Call status", "Remarks", "Elimination reason"];
-    const rows = leads.map((lead) => [
-      lead.name,
-      lead.phone || "",
-      lead.email || "",
-      lead.channel || "",
-      lead.programInterest || "",
-      lead.budget || "",
-      lead.admissionEligibility || "",
-      lead.interestLevel || "",
-      lead.qualificationStatus || "",
-      lead.engagementStatus || "",
-      lead.callStatus || "",
-      lead.otherNotes || "",
-      lead.eliminationReason || "",
-    ].map((value) => `"${String(value).replaceAll('"', '""')}"`).join(","));
-    const blob = new Blob([[headers.join(","), ...rows].join("\n")], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `lead-report-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const counts = stats?.counts || { new: 0, hot: 0, qualified: 0, eliminated: 0, not_replying: 0 };
+  const counts = stats?.counts || { new: 0, hot: 0, qualified: 0, eliminated: 0, not_replying: 0, fee_submitted: 0 };
   const selectedLeadLabel = GROUPS.find((item) => item.key === group)?.label || "Leads";
 
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-4 sm:p-8 max-w-[1600px] mx-auto">
       <SectionHeader
-        title="Leads dashboard"
-        subtitle={formatRange(stats)}
+        title="Lead overview"
+        subtitle={`Pipeline snapshot · ${formatRange(stats)}`}
         actions={
           <>
             <Button size="sm" variant="ghost" icon={<RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />} onClick={handleRefresh} disabled={isRefreshing}>
               Refresh
             </Button>
-            <Button size="sm" variant="ghost" icon={<Download size={14} />} onClick={exportCsv}>Export CSV</Button>
+            <Button size="sm" variant="ghost" icon={<ArrowUpRight size={14} />} onClick={() => navigate("/report")}>
+              Detailed report
+            </Button>
           </>
         }
       />
@@ -328,18 +423,32 @@ export const Dashboard = () => {
         )}
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
-        {GROUPS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setParam("group", item.key)}
-            className={`rounded-card border p-4 text-left transition-colors ${group === item.key ? "border-brand bg-brand-faint" : "border-border-faint bg-surface hover:bg-mist"}`}
-          >
-            <span className="block text-[11px] font-bold uppercase tracking-wider text-text-muted">{item.label}</span>
-            <span className={`block mt-1 text-[28px] font-bold ${group === item.key ? "text-brand" : "text-text-primary"}`}>{counts[item.key]}</span>
-          </button>
-        ))}
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 mb-6">
+        {GROUPS.map((item) => {
+          const isSelected = group === item.key;
+          const isEliminated = item.key === "eliminated";
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setParam("group", item.key)}
+              className={`rounded-card border p-4 text-left transition-colors ${
+                isEliminated
+                  ? isSelected
+                    ? "border-danger bg-danger-faint"
+                    : "border-danger/20 bg-danger-faint/40 hover:bg-danger-faint"
+                  : isSelected
+                    ? "border-brand bg-brand-faint"
+                    : "border-border-faint bg-surface hover:bg-mist"
+              }`}
+            >
+              <span className={`block text-[11px] font-bold uppercase tracking-wider ${isEliminated ? "text-danger" : "text-text-muted"}`}>{item.label}</span>
+              <span className={`block mt-1 text-[28px] font-bold ${
+                isEliminated ? "text-danger" : isSelected ? "text-brand" : "text-text-primary"
+              }`}>{counts[item.key]}</span>
+            </button>
+          );
+        })}
       </div>
 
       <Card variant="noPad" className="mb-6">
@@ -422,32 +531,6 @@ export const Dashboard = () => {
         </div>
       </Card>
 
-      <Card>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-[14px] font-bold text-text-primary">Report for this period</h2>
-          <div className="flex gap-2">
-            <Button size="sm" variant="ghost" icon={<Download size={14} />} onClick={exportCsv}>Export</Button>
-            <Button size="sm" variant="ghost" icon={<Printer size={14} />} onClick={() => window.print()}>Print</Button>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {GROUPS.map((item) => (
-            <div key={item.key} className="rounded-xl border border-border-faint p-3">
-              <span className="text-[11px] text-text-muted">{item.label}</span>
-              <strong className="block text-xl text-text-primary">{counts[item.key]}</strong>
-            </div>
-          ))}
-        </div>
-        {stats?.eliminationReasons?.length ? (
-          <div className="mt-4">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted mb-2">Elimination reasons</p>
-            <ul className="space-y-1 text-[12px] text-text-second">
-              {stats.eliminationReasons.map((item) => <li key={item.reason}>{item.reason} — {item.count}</li>)}
-            </ul>
-          </div>
-        ) : null}
-      </Card>
-
       {selectedLeadId && (
         <div className="fixed inset-0 z-50 bg-navy/40 flex justify-end">
           <div className="w-full sm:w-[520px] h-full bg-surface shadow-modal overflow-y-auto">
@@ -485,6 +568,68 @@ export const Dashboard = () => {
                     <div><span className="text-text-muted">Eligibility</span><strong className="block">{selectedLead.admissionEligibility || "—"}</strong></div>
                   </div>
                 </section>
+                <section className="space-y-3 border-t border-border-faint pt-4">
+                  <div>
+                    <h4 className="text-[11px] uppercase tracking-wide font-bold text-text-muted">Manual classification</h4>
+                    <p className="mt-1 text-[11px] text-text-muted">Apply a workflow status to update the dashboard groups.</p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block text-[12px]">
+                      <span className="block text-text-muted mb-1 font-medium">Interest level</span>
+                      <select
+                        value={editForm.interestLevel}
+                        onChange={(e) => setEditForm((f) => ({ ...f, interestLevel: e.target.value }))}
+                        className="w-full rounded-lg border border-border-mid bg-surface px-3 py-2 text-[12px]"
+                      >
+                        <option value="">Not set</option>
+                        <option value="Hot">Hot</option>
+                        <option value="Warm">Warm</option>
+                        <option value="Cold">Cold</option>
+                        <option value="Not Eligible">Not Eligible</option>
+                      </select>
+                    </label>
+                    <label className="block text-[12px]">
+                      <span className="block text-text-muted mb-1 font-medium">Qualification status</span>
+                      <select
+                        value={editForm.qualificationStatus}
+                        onChange={(e) => setEditForm((f) => ({ ...f, qualificationStatus: e.target.value }))}
+                        className="w-full rounded-lg border border-border-mid bg-surface px-3 py-2 text-[12px]"
+                      >
+                        <option value="NEW">New</option>
+                        <option value="QUALIFIED">Qualified</option>
+                        <option value="ELIMINATED">Eliminated</option>
+                      </select>
+                    </label>
+                    <label className="block text-[12px]">
+                      <span className="block text-text-muted mb-1 font-medium">Engagement status</span>
+                      <select
+                        value={editForm.engagementStatus}
+                        onChange={(e) => setEditForm((f) => ({ ...f, engagementStatus: e.target.value }))}
+                        className="w-full rounded-lg border border-border-mid bg-surface px-3 py-2 text-[12px]"
+                      >
+                        <option value="ACTIVE">Active</option>
+                        <option value="WAITING_FOR_REPLY">Waiting for reply</option>
+                        <option value="NOT_REPLYING">Not replying</option>
+                        <option value="LOST">Lost</option>
+                      </select>
+                    </label>
+                  </div>
+                  {(editForm.qualificationStatus === "ELIMINATED" || editForm.engagementStatus === "LOST") && (
+                    <label className="block text-[12px]">
+                      <span className="block text-text-muted mb-1 font-medium">Reason (required)</span>
+                      <input
+                        value={classificationReason}
+                        onChange={(e) => setClassificationReason(e.target.value)}
+                        className="w-full rounded-lg border border-border-mid bg-surface px-3 py-2 text-[12px]"
+                      />
+                    </label>
+                  )}
+                  <div className="flex justify-end">
+                    <Button size="sm" variant="primary" onClick={handleSaveClassification} disabled={isSavingClassification}>
+                      {isSavingClassification ? "Applying..." : "Apply classification"}
+                    </Button>
+                  </div>
+                </section>
                 {selectedLead.eliminationReason && (
                   <section>
                     <h4 className="text-[11px] uppercase tracking-wide font-bold text-text-muted mb-2">Elimination reason</h4>
@@ -520,19 +665,6 @@ export const Dashboard = () => {
                     </label>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="block text-[12px]">
-                      <span className="block text-text-muted mb-1 font-medium">Interest level</span>
-                      <select
-                        value={editForm.interestLevel}
-                        onChange={(e) => setEditForm((f) => ({ ...f, interestLevel: e.target.value }))}
-                        className="w-full rounded-lg border border-border-mid bg-surface px-3 py-2 text-[12px]"
-                      >
-                        <option value="">Not set</option>
-                        <option value="Hot">Hot</option>
-                        <option value="Warm">Warm</option>
-                        <option value="Cold">Cold</option>
-                      </select>
-                    </label>
                     <label className="block text-[12px]">
                       <span className="block text-text-muted mb-1 font-medium">Program</span>
                       <input

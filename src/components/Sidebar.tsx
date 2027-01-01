@@ -41,6 +41,7 @@ const navItems = {
 export const Sidebar = ({ mobileOpen = false, onClose }: { mobileOpen?: boolean; onClose?: () => void }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const isInboxRoute = location.pathname === "/inbox";
   const { user, setToken, tickets, aiDrafts, markSectionSeen } = useAppStore();
 
   const sections = (Object.keys(navItems) as SectionType[]).filter(
@@ -87,6 +88,7 @@ export const Sidebar = ({ mobileOpen = false, onClose }: { mobileOpen?: boolean;
       <aside
         className={cn(
           "w-[240px] h-[100dvh] bg-surface border-r border-border-faint flex flex-col z-50 select-none transition-transform duration-200",
+          isInboxRoute && "lg:w-[200px]",
           "fixed inset-y-0 left-0 lg:static lg:translate-x-0",
           mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         )}

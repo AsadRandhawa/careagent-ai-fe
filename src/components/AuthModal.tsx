@@ -11,12 +11,14 @@ export interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialMode?: "login" | "register";
+  redirectToBillingAfterLogin?: boolean;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   initialMode = "login",
+  redirectToBillingAfterLogin = false,
 }) => {
   const [mode, setMode] = React.useState<"login" | "register">(initialMode);
   const [email, setEmail] = React.useState("");
@@ -116,6 +118,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         } catch (err) {
           toast(err instanceof Error ? err.message : "Paddle checkout is unavailable.", "error");
         }
+      }
+
+      if (mode === "login" && redirectToBillingAfterLogin) {
+        navigate("/billing");
+        return;
       }
 
       if (mode === "register") {
